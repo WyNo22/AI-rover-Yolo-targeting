@@ -125,3 +125,19 @@ tension 5 fois par seconde dans `endurance_D_….csv`, affiche un bilan par minu
 la dernière minute (une charge qui monte = frottement ou pièce qui se déforme, un écart qui grandit = jeu qui
 apparaît), et trace `endurance_D_….png`. Il s'arrête seul à 60 °C ou sous 10,5 V.
 `python test_jambe_banc.py` teste le script sans matériel.
+
+## Robot complet : premiers pas (`robot_banc.py`)
+
+Les deux jambes sur le bassin, pilotées depuis le PC (sans Pico, sans FSR, sans centrale). Les deux jambes doivent
+être réglées avec `jambe_banc.py` (zéros, butées, sens). **Tiens le robot** (ficelle ou main au-dessus du bassin).
+
+| # | Commande | Ce qu'on vérifie |
+|---|---|---|
+| 1 | `python robot_banc.py debout` | les deux jambes debout, symétriques, pieds à plat |
+| 2 | `python robot_banc.py bascule` | le bassin passe d'un pied à l'autre, pieds au sol, sans tomber |
+| 3 | `python robot_banc.py pas` | marche sur place : chaque pied se lève quand le poids est sur l'autre |
+| 4 | `python robot_banc.py marche` | quelques pas vers l'avant |
+
+Réglages : `--periode 4` (s par cycle D + G), `--decalage 35` (mm de déport du bassin : si le robot tombe du côté
+du pied levé, augmente ; s'il bascule trop loin de l'autre côté, diminue), `--levee 15`, `--pas 30`, `--cycles 4`.
+Ctrl+C : retour debout en douceur, couple tenu. `repos` coupe le couple (le robot s'effondre : tiens-le).
