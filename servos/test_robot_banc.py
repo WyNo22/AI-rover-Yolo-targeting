@@ -29,7 +29,7 @@ def lancer(servos, *args):
 
 
 def test():
-    class A: decalage, pas, levee, periode, avant, ecart = 35.0, 30.0, 15.0, 4.0, 0.0, 45.0
+    class A: decalage, pas, levee, periode, avant, ecart, attente = 35.0, 30.0, 15.0, 4.0, 0.0, 45.0, 0.4
     # continuité : pas de saut de position entre deux instants proches, sur tout le cycle
     prec = RB.pieds(0.0, A)
     for i in range(1, 4001):
@@ -38,11 +38,12 @@ def test():
             assert max(abs(u - v) for u, v in zip(cur[c], prec[c])) < 0.5, (i, cur, prec)
         prec = cur
     # pendant que le pied D est en l'air, le bassin est au-dessus du pied G (et inversement)
-    p = RB.pieds(0.125, A)
+    assert RB.pieds(0.05, A)["D"][1] == JB.H_DEBOUT               # pause : pied encore au sol au début de sa phase
+    p = RB.pieds(0.16, A)
     assert p["D"][1] < JB.H_DEBOUT - 10 and p["D"][2] > 30 and p["G"][2] < -30 and p["G"][1] == JB.H_DEBOUT
-    p = RB.pieds(0.625, A)
+    p = RB.pieds(0.66, A)
     assert p["G"][1] < JB.H_DEBOUT - 10 and p["G"][2] > 30 and p["D"][2] < -30 and p["D"][1] == JB.H_DEBOUT
-    q = RB.angles(RB.pieds(0.125, A))
+    q = RB.angles(RB.pieds(0.16, A))
     assert 3 < q["D"]["roulis"] < 6 and -6 < q["G"]["roulis"] < -3, q     # D vers l'extérieur, G vers l'intérieur
     # commandes sur un bus simulé avec les réglages des deux jambes
     d = os.path.dirname(os.path.abspath(JB.__file__))
@@ -99,7 +100,7 @@ def test():
                 shutil.move(sauve[c], JB.fichier_reglages(c))
     # pieds rapprochés (±35) : debout, les deux jambes rentrent un peu vers l'intérieur ; avec 15 mm de déport,
     # le poids passe au-dessus du pied d'appui (le centre du bassin reste dans la largeur du pied)
-    class B: decalage, pas, levee, periode, avant, ecart = 15.0, 0.0, 15.0, 6.0, 0.0, 35.0
+    class B: decalage, pas, levee, periode, avant, ecart, attente = 15.0, 0.0, 15.0, 6.0, 0.0, 35.0, 0.4
     q0 = RB.angles(RB.debout(0.0, 35.0))
     assert q0["D"]["roulis"] < 0 and q0["G"]["roulis"] < 0, q0
     p = RB.pieds(0.125, B)                       # pied D en l'air, bassin à +15 mm vers la gauche

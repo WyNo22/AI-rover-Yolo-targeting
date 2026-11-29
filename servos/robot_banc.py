@@ -19,6 +19,7 @@ Adaptateur cavalier sur B, les deux jambes sur le bus (ID 1–4 et 5–8).
 Réglages : --periode 6.0 (s par pas complet D + G) --decalage 15 (mm de déport du bassin) --levee 15 (mm)
            --ecart 35 (pieds à ±35 mm du centre, rapprochés sous le corps : sans roulis de cheville, un petit déport
            suffit alors pour mettre le poids sur un pied et les pieds penchent à peine)
+           --attente 0.4 (pause au-dessus du pied d'appui avant de lever l'autre pied, en part de la phase)
            --pas 30 (mm, marche) --cycles 2 --avant (mm, sinon celui d'« equilibre »)
 Ctrl+C : le robot revient lentement debout et garde le couple (il ne s'effondre pas).
 """
@@ -62,19 +63,27 @@ def pieds(phase, a):
     D [¾ ; 1[  le bassin repasse au-dessus du pied G
     Renvoie {cote: (x devant, z sous la hanche, y vers l'extérieur de la jambe)}."""
     S, L, h, H = a.decalage, a.pas, a.levee, JB.H_DEBOUT
+    w = getattr(a, "attente", 0.4)           # part de la phase de pas passée immobile avant de lever le pied
     p = phase % 1.0
+
+    def vol(v):                              # v ∈ [0, 1] sur la phase de pas → (avancée 0→1, levée 0→1→0)
+        if v < w:
+            return 0.0, 0.0
+        x = (v - w) / (1 - w)
+        return lisse(x), math.sin(math.pi * x)
+
     if p < 0.25:
-        u = lisse(p / 0.25)
+        u, l = vol(p / 0.25)
         s = S
-        xd, zd = -L / 2 + L * u, H - h * math.sin(math.pi * p / 0.25)
+        xd, zd = -L / 2 + L * u, H - h * l
         xg, zg = L / 2 - L * u, H
     elif p < 0.5:
         s = S - 2 * S * lisse((p - 0.25) / 0.25)
         xd, zd, xg, zg = L / 2, H, -L / 2, H
     elif p < 0.75:
-        u = lisse((p - 0.5) / 0.25)
+        u, l = vol((p - 0.5) / 0.25)
         s = -S
-        xg, zg = -L / 2 + L * u, H - h * math.sin(math.pi * (p - 0.5) / 0.25)
+        xg, zg = -L / 2 + L * u, H - h * l
         xd, zd = L / 2 - L * u, H
     else:
         s = -S + 2 * S * lisse((p - 0.75) / 0.25)
@@ -153,7 +162,7 @@ def cycle_marche(robot, a, pas):
     """Debout → départ → cycles → debout, toujours en douceur."""
     a.pas = pas
     depart = pieds(0.0, a)
-    print(f"Départ : déport du bassin de {a.decalage:.0f} mm vers la gauche ({a.periode / 4:.1f} s)…")
+    print(f"Départ : déport du bassin de {a.decalage:.0f} mm vers la gauche ({a.periode / 2:.1f} s)…")
     robot.transition(debout(a.avant, a.ecart), depart, a.periode / 2)
     print(f"{a.cycles} cycles de {a.periode:.1f} s (un pas D + un pas G chacun)…")
     robot.jouer(lambda t: pieds(t / a.periode, a), a.cycles * a.periode)
@@ -193,6 +202,7 @@ def main():
     ap.add_argument("--periode", type=float, default=6.0, help="durée d'un cycle complet (pas D + pas G), s")
     ap.add_argument("--decalage", type=float, default=15.0, help="déport latéral du bassin (mm)")
     ap.add_argument("--ecart", type=float, default=35.0, help="pieds à ±ecart mm du centre (45 = sous les hanches)")
+    ap.add_argument("--attente", type=float, default=0.4, help="part de chaque phase de pas passée immobile avant de lever le pied (0–0,8)")
     ap.add_argument("--levee", type=float, default=15.0, help="hauteur de levée du pied (mm)")
     ap.add_argument("--pas", type=float, default=30.0, help="longueur d'un pas (mm), commande marche")
     ap.add_argument("--cycles", type=int, default=2)
