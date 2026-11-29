@@ -231,13 +231,19 @@ def aller_doucement(bus, S, r, ids, q, vitesse=400):
         bus.attendre(sid, vers_pas(r, artic, q[artic]), vitesse=vitesse)
 
 
+class ServoBloque(Exception):
+    """Un servo force contre un obstacle (charge ≥ 95 % deux fois de suite) : couple coupé partout."""
+
+
 def jouer(bus, S, r, ids, q_de_t, duree, hz=50):
-    """Joue une trajectoire q(t) pendant `duree` secondes à `hz` consignes par seconde."""
+    """Joue une trajectoire q(t) pendant `duree` secondes à `hz` consignes par seconde.
+    Températures aberrantes (saut de plus de 8 °C en 0,2 s) ignorées ; arrêt si un servo force (≥ 95 %)."""
     for sid in ids:
         bus.ecrire8(sid, S.ACCEL, 0)
         bus.ecrire8(sid, S.COUPLE_ON, 1)
     t0 = time.monotonic()
     pics = {sid: [0.0, 0, 0] for sid in ids}
+    temp, force = {}, {sid: 0 for sid in ids}
     n = 0
     while True:
         t = time.monotonic() - t0
@@ -249,10 +255,24 @@ def jouer(bus, S, r, ids, q_de_t, duree, hz=50):
             for sid in ids:
                 try:
                     e = bus.etat(sid)
-                    p = pics[sid]
-                    p[0], p[1], p[2] = max(p[0], abs(e["charge_%"])), max(p[1], abs(e["courant_mA"])), max(p[2], e["temp_C"])
                 except S.ErreurBus:
-                    pass
+                    continue
+                tp = e["temp_C"]
+                if sid in temp and abs(tp - temp[sid]) > 8:
+                    tp = temp[sid]                              # lecture fausse
+                temp[sid] = tp
+                ch = abs(e["charge_%"])
+                p = pics[sid]
+                p[0], p[1], p[2] = max(p[0], ch), max(p[1], abs(e["courant_mA"])), max(p[2], tp)
+                force[sid] = force[sid] + 1 if ch >= 95 else 0
+                if force[sid] >= 2:
+                    for s_ in ids:
+                        try:
+                            bus.ecrire8(s_, S.COUPLE_ON, 0)
+                        except S.ErreurBus:
+                            pass
+                    raise ServoBloque(f"ID {sid} force contre un obstacle ({ch:.0f} %, {abs(e['courant_mA'])} mA) : couple coupé. "
+                                      "Regarde ce qui bloque, puis refais « butees » en t'arrêtant avant le contact.")
         time.sleep(max(0.0, n / hz - (time.monotonic() - t0)))
     return pics
 
@@ -732,6 +752,8 @@ def main():
             print("✓ Couple coupé, jambe libre.")
     except S.ErreurBus as e:
         sys.exit(f"✗ {e}")
+    except ServoBloque as e:
+        sys.exit(f"\n⚠ {e}")
     except KeyboardInterrupt:
         print("\nArrêt demandé : couple coupé.")
         for sid in ids:

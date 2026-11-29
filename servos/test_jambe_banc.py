@@ -183,6 +183,17 @@ def test():
     for n in os.listdir(os.path.dirname(os.path.abspath(JB.__file__))):
         if n.startswith("charge_D_") and n.endswith(".csv"):
             os.remove(os.path.join(os.path.dirname(os.path.abspath(JB.__file__)), n))
+    # un servo qui force (charge 100 %) doit arrêter le mouvement et couper le couple
+    orig = S.Bus.etat
+    def etat_bloque(self, sid):
+        e = orig(self, sid)
+        if sid == 2:
+            e["charge_%"] = 100.0
+        return e
+    S.Bus.etat = etat_bloque
+    out = lancer(jambe, "cycle")
+    S.Bus.etat = orig
+    assert "force contre un obstacle" in out and all(s_.m[S.COUPLE_ON] == 0 for s_ in jambe), out
     out = lancer(jambe, "repos")
     assert "Couple coupé" in out and all(s.m[S.COUPLE_ON] == 0 for s in jambe)
     out = lancer([FauxServo(1)], "repos")
