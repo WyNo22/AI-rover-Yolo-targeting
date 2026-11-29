@@ -161,6 +161,8 @@ def cmd_equilibre(robot, a, saisie=None):
     saisie = saisie or input
     av = a.avant
     print("Trouve le réglage où le robot tient debout SEUL (lâche-le doucement, garde la main près).")
+    print("  Le mieux : note la valeur où il commence à tomber EN AVANT et celle où il tombe EN ARRIÈRE,")
+    print("  puis règle-le au milieu des deux.")
     print("  +5 / -5 (ou +10, -3…) : avancer / reculer le bassin de autant de mm · Entrée vide : enregistrer et finir")
     while True:
         rep = saisie(f"Bassin à {av:+.0f} mm en avant des pieds > ").strip().replace(",", ".")
@@ -171,7 +173,7 @@ def cmd_equilibre(robot, a, saisie=None):
         except ValueError:
             print("  tape un nombre, par exemple +5 ou -5")
             continue
-        nouveau = max(-20.0, min(60.0, av + d))
+        nouveau = max(-20.0, min(120.0, av + d))
         robot.transition(debout(av), debout(nouveau), 1.0)
         av = nouveau
     r = charger_reglages(); r["avant"] = av; sauver_reglages(r)
