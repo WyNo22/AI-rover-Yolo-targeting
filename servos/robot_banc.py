@@ -141,6 +141,7 @@ class Robot:
 
     def transition(self, p0, p1, duree):
         self.jouer(lambda t: mix(p0, p1, lisse(t / duree)), duree)
+        self.envoyer(p1)                                  # position finale exacte
 
 
 def cycle_marche(robot, a, pas):
