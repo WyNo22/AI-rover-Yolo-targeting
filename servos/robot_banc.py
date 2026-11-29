@@ -16,7 +16,9 @@ Adaptateur cavalier sur B, les deux jambes sur le bus (ID 1–4 et 5–8).
   python robot_banc.py marche                 quelques pas vers l'avant
   python robot_banc.py repos                  couple coupé sur les 8 servos (le robot s'effondre : tiens-le)
 
-Réglages : --periode 4.0 (s par pas complet D + G) --decalage 35 (mm de déport du bassin) --levee 15 (mm)
+Réglages : --periode 6.0 (s par pas complet D + G) --decalage 15 (mm de déport du bassin) --levee 15 (mm)
+           --ecart 35 (pieds à ±35 mm du centre, rapprochés sous le corps : sans roulis de cheville, un petit déport
+           suffit alors pour mettre le poids sur un pied et les pieds penchent à peine)
            --pas 30 (mm, marche) --cycles 2 --avant (mm, sinon celui d'« equilibre »)
 Ctrl+C : le robot revient lentement debout et garde le couple (il ne s'effondre pas).
 """
@@ -79,15 +81,18 @@ def pieds(phase, a):
         xd, zd, xg, zg = -L / 2, H, L / 2, H
     # bassin déporté de s vers la gauche (s > 0) : le pied D est plus à l'extérieur de sa hanche, le pied G plus à l'intérieur
     # bassin avancé de a.avant au-dessus des pieds : les pieds sont d'autant plus en arrière des hanches
-    return {"D": (xd - a.avant, zd, s), "G": (xg - a.avant, zg, -s)}
+    # pieds rapprochés sous le corps : à a.ecart du plan médian au lieu de ECART (sous les hanches)
+    e = a.ecart - ECART
+    return {"D": (xd - a.avant, zd, e + s), "G": (xg - a.avant, zg, e - s)}
 
 
 def angles(pp):
     return {c: JB.cinematique_inverse(x, z, y) for c, (x, z, y) in pp.items()}
 
 
-def debout(avant=0.0):
-    return {"D": (-avant, JB.H_DEBOUT, 0.0), "G": (-avant, JB.H_DEBOUT, 0.0)}
+def debout(avant=0.0, ecart=ECART):
+    e = ecart - ECART
+    return {"D": (-avant, JB.H_DEBOUT, e), "G": (-avant, JB.H_DEBOUT, e)}
 
 
 def mix(p0, p1, u):
@@ -127,9 +132,9 @@ class Robot:
         for sid in self.tous():
             self.bus.ecrire8(sid, self.S.COUPLE_ON, 1 if actif else 0)
 
-    def aller_debout(self, avant=0.0, vitesse=300):
+    def aller_debout(self, avant=0.0, ecart=ECART, vitesse=300):
         """Mise en position debout lente, servo par servo (au départ, la jambe peut être n'importe où)."""
-        q = angles(debout(avant))
+        q = angles(debout(avant, ecart))
         for c in ("D", "G"):
             for artic, sid in zip(JB.ARTIC, self.ids[c]):
                 self.bus.aller(sid, JB.vers_pas(self.r[c], artic, q[c][artic]), vitesse=vitesse)
@@ -149,10 +154,10 @@ def cycle_marche(robot, a, pas):
     a.pas = pas
     depart = pieds(0.0, a)
     print(f"Départ : déport du bassin de {a.decalage:.0f} mm vers la gauche ({a.periode / 4:.1f} s)…")
-    robot.transition(debout(a.avant), depart, a.periode / 2)
+    robot.transition(debout(a.avant, a.ecart), depart, a.periode / 2)
     print(f"{a.cycles} cycles de {a.periode:.1f} s (un pas D + un pas G chacun)…")
     robot.jouer(lambda t: pieds(t / a.periode, a), a.cycles * a.periode)
-    robot.transition(pieds(0.0, a), debout(a.avant), a.periode / 2)
+    robot.transition(pieds(0.0, a), debout(a.avant, a.ecart), a.periode / 2)
     print("✓ Fini, robot debout (couple tenu). « repos » pour couper le couple.")
 
 
@@ -174,7 +179,7 @@ def cmd_equilibre(robot, a, saisie=None):
             print("  tape un nombre, par exemple +5 ou -5")
             continue
         nouveau = max(-20.0, min(120.0, av + d))
-        robot.transition(debout(av), debout(nouveau), 1.0)
+        robot.transition(debout(av, a.ecart), debout(nouveau, a.ecart), 1.0)
         av = nouveau
     r = charger_reglages(); r["avant"] = av; sauver_reglages(r)
     print(f"✓ Réglage enregistré : bassin à {av:+.0f} mm en avant des pieds (robot.json). Toutes les commandes l'utilisent.")
@@ -185,8 +190,9 @@ def main():
     ap = argparse.ArgumentParser(description="Premiers pas de LEO-S depuis le PC")
     ap.add_argument("--port")
     ap.add_argument("--baud", type=int, default=1_000_000)
-    ap.add_argument("--periode", type=float, default=4.0, help="durée d'un cycle complet (pas D + pas G), s")
-    ap.add_argument("--decalage", type=float, default=35.0, help="déport latéral du bassin (mm)")
+    ap.add_argument("--periode", type=float, default=6.0, help="durée d'un cycle complet (pas D + pas G), s")
+    ap.add_argument("--decalage", type=float, default=15.0, help="déport latéral du bassin (mm)")
+    ap.add_argument("--ecart", type=float, default=35.0, help="pieds à ±ecart mm du centre (45 = sous les hanches)")
     ap.add_argument("--levee", type=float, default=15.0, help="hauteur de levée du pied (mm)")
     ap.add_argument("--pas", type=float, default=30.0, help="longueur d'un pas (mm), commande marche")
     ap.add_argument("--cycles", type=int, default=2)
@@ -212,7 +218,7 @@ def main():
             print("✓ Couple coupé sur les 8 servos.")
             return
         print(f"Port {port} · 8 servos · bassin à {a.avant:+.0f} mm en avant des pieds · TIENS LE ROBOT. Ctrl+C = retour debout, couple tenu.")
-        robot.aller_debout(a.avant)
+        robot.aller_debout(a.avant, a.ecart)
         if a.cmd == "debout":
             print("✓ Debout, couple tenu.")
         elif a.cmd == "equilibre":
@@ -229,7 +235,7 @@ def main():
     except KeyboardInterrupt:
         print("\nArrêt : retour debout en douceur (couple tenu)…")
         try:
-            robot.aller_debout(a.avant, vitesse=200)
+            robot.aller_debout(a.avant, a.ecart, vitesse=200)
         except S.ErreurBus:
             pass
     finally:

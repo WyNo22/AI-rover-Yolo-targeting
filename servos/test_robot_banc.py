@@ -29,7 +29,7 @@ def lancer(servos, *args):
 
 
 def test():
-    class A: decalage, pas, levee, periode, avant = 35.0, 30.0, 15.0, 4.0, 0.0
+    class A: decalage, pas, levee, periode, avant, ecart = 35.0, 30.0, 15.0, 4.0, 0.0, 45.0
     # continuité : pas de saut de position entre deux instants proches, sur tout le cycle
     prec = RB.pieds(0.0, A)
     for i in range(1, 4001):
@@ -62,7 +62,7 @@ def test():
         assert "Fini, robot debout" in out, out
         out = lancer(robot, "--periode", "0.8", "--cycles", "1", "marche")
         assert "Fini, robot debout" in out, out
-        qd = RB.angles(RB.debout(RB.charger_reglages()["avant"]))["D"]
+        qd = RB.angles(RB.debout(RB.charger_reglages()["avant"], 35.0))["D"]
         assert abs(robot[2].m[S.POSITION] | (robot[2].m[S.POSITION + 1] << 8)) == JB.vers_pas(JB.charger("D"), "genou", qd["genou"])
         # equilibre : +10 puis -5, puis Entrée → 25 mm (départ 20) enregistrés, puis utilisés par debout
         import builtins
@@ -97,6 +97,14 @@ def test():
             os.remove(JB.fichier_reglages(c))
             if c in sauve:
                 shutil.move(sauve[c], JB.fichier_reglages(c))
+    # pieds rapprochés (±35) : debout, les deux jambes rentrent un peu vers l'intérieur ; avec 15 mm de déport,
+    # le poids passe au-dessus du pied d'appui (le centre du bassin reste dans la largeur du pied)
+    class B: decalage, pas, levee, periode, avant, ecart = 15.0, 0.0, 15.0, 6.0, 0.0, 35.0
+    q0 = RB.angles(RB.debout(0.0, 35.0))
+    assert q0["D"]["roulis"] < 0 and q0["G"]["roulis"] < 0, q0
+    p = RB.pieds(0.125, B)                       # pied D en l'air, bassin à +15 mm vers la gauche
+    pied_g_monde = RB.ECART + B.decalage + p["G"][2]   # position du pied G dans le repère du robot (gauche = +)
+    assert abs(pied_g_monde - 35.0) < 1e-6 and 35.0 - 32.5 < B.decalage < 35.0 + 32.5
     print("tous les tests passent")
 
 

@@ -139,6 +139,8 @@ Les deux jambes sur le bassin, pilotées depuis le PC (sans Pico, sans FSR, sans
 | 3 | `python robot_banc.py pas` | marche sur place : chaque pied se lève quand le poids est sur l'autre |
 | 4 | `python robot_banc.py marche` | quelques pas vers l'avant |
 
-Réglages : `--periode 4` (s par cycle D + G), `--decalage 35` (mm de déport du bassin : si le robot tombe du côté
-du pied levé, augmente ; s'il bascule trop loin de l'autre côté, diminue), `--levee 15`, `--pas 30`, `--cycles 2`, `--avant` (mm, sinon la valeur d'`equilibre`).
+Réglages : `--periode 6` (s par cycle D + G), `--ecart 35` (pieds à ±35 mm du centre, rapprochés sous le corps :
+sans roulis de cheville, c'est ce qui permet de mettre le poids sur un pied avec un petit déport), `--decalage 15`
+(mm de déport du bassin : si le robot tombe du côté du pied levé, augmente ; s'il bascule trop loin de l'autre côté,
+diminue), `--levee 15`, `--pas 30`, `--cycles 2`, `--avant` (mm, sinon la valeur d'`equilibre`).
 Ctrl+C : retour debout en douceur, couple tenu. `repos` coupe le couple (le robot s'effondre : tiens-le).
