@@ -144,3 +144,18 @@ sans roulis de cheville, c'est ce qui permet de mettre le poids sur un pied avec
 (mm de déport du bassin : si le robot tombe du côté du pied levé, augmente ; s'il bascule trop loin de l'autre côté,
 diminue), `--levee 15`, `--pas 30`, `--cycles 2`, `--avant` (mm, sinon la valeur d'`equilibre`).
 Ctrl+C : retour debout en douceur, couple tenu. `repos` coupe le couple (le robot s'effondre : tiens-le).
+
+### Équilibre actif (centrale sur le Pico)
+
+Le Pico lit la centrale et envoie l'inclinaison au PC (`pico/imu_usb.py` copié en `main.py`, voir `pico/README.md`).
+Le PC corrige la marche 50 fois par seconde : roulis du robot → les deux roulis de hanche ramènent le bassin ;
+tangage → les chevilles appuient sur la pointe ou le talon. Au-delà de 25° de penche : chute, retour debout.
+
+| # | Commande | Ce qu'on vérifie |
+|---|---|---|
+| 1 | `python robot_banc.py imu` | penche le robot à gauche puis en avant : l'orientation de la centrale est enregistrée |
+| 2 | `python robot_banc.py tenir` | debout 20 s, pousse-le doucement : il doit se redresser au lieu de tomber |
+| 3 | `python robot_banc.py --actif bascule` puis `--actif pas` puis `--actif marche` | mêmes réglages qu'avant, avec la correction |
+
+Gains : `--kr 0.8 --kdr 0.05` (roulis), `--kt 0.8 --kdt 0.05` (tangage). Il oscille ou tremble : baisse les gains
+(÷2). Il réagit trop mollement : monte `--kr` par pas de 0,3.

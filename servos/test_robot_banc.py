@@ -88,6 +88,32 @@ def test():
                 shutil.move(sauve_r, fr)
         out = lancer(robot, "repos")
         assert "Couple coupé" in out and all(s.m[S.COUPLE_ON] == 0 for s in robot)
+        # équilibre actif de bout en bout : fausse centrale, « tenir » puis « --actif pas », puis une chute
+        class FausseCentrale:
+            m = (0.0, 0.0, 0.0, 0.0)
+            def __init__(self, port=None, axes=None, serie=None): pass
+            def attendre(self, delai=5.0): pass
+            def zero(self, duree=1.0): pass
+            def mesure(self): return FausseCentrale.m
+            def fermer(self): pass
+        vraie = RB.Centrale; RB.Centrale = FausseCentrale
+        fr = RB.FICHIER; sauve_r = fr + ".sauve2" if os.path.exists(fr) else None
+        if sauve_r: shutil.copy(fr, sauve_r)
+        try:
+            out = lancer(robot, "tenir")
+            assert "orientation de la centrale inconnue" in out, out
+            RB.sauver_reglages({"avant": 20.0, "imu": {"roulis": ["r", 1], "tangage": ["p", 1]}})
+            out = lancer(robot, "--duree", "0.3", "tenir")
+            assert "Équilibre actif pendant" in out and "✓ Fini." in out, out
+            out = lancer(robot, "--actif", "--periode", "0.8", "--cycles", "1", "pas")
+            assert "Équilibre actif : gains" in out and "Fini, robot debout" in out, out
+            FausseCentrale.m = (40.0, 0.0, 0.0, 0.0)
+            out = lancer(robot, "--duree", "0.3", "tenir")
+            assert "chute détectée" in out and "retour debout" in out, out
+        finally:
+            RB.Centrale = vraie
+            os.remove(fr)
+            if sauve_r: shutil.move(sauve_r, fr)
         out = lancer(robot[:4], "debout")
         assert "absent" in out, out
         r = JB.charger("G"); r["butees_relevees"] = False; JB.sauver("G", r)
@@ -110,6 +136,68 @@ def test():
     class C: decalage, pas, levee, periode, avant, ecart, attente, compense = 12.0, 0.0, 10.0, 8.0, 0.0, 35.0, 0.4, 10.0
     sans = RB.pieds(0.05, C)["G"][2]; pic = min(RB.pieds(i / 1000, C)["G"][2] for i in range(0, 250))
     assert abs(sans - (-10 - 12)) < 1e-6 and abs(pic - (-10 - 22)) < 0.1, (sans, pic)
+    # ── équilibre actif ──
+    import time as _t
+    class FauxPico:
+        """Port série du Pico : renvoie des lignes « I r p vr vp » qu'on peut changer en cours de route."""
+        def __init__(self):
+            self.ligne = b"I 0.00 0.00 0.0 0.0\n"
+        def read(self, n):
+            _t.sleep(0.005); return self.ligne
+        def close(self):
+            pass
+    fp = FauxPico()
+    c = RB.Centrale(axes={"roulis": ["p", -1], "tangage": ["r", 1]}, serie=fp)
+    c.attendre(); c.zero(0.1)
+    fp.ligne = b"I 3.00 -5.00 10.0 -20.0\n"; _t.sleep(0.05)
+    r, p_, vr, vp = c.mesure()
+    assert (r, p_, vr, vp) == (5.0, 3.0, 20.0, 10.0), (r, p_, vr, vp)        # axes échangés + signe inversé
+    eq = RB.Equilibre(c, kr=0.8, kdr=0.05, kt=0.8, kdt=0.05)
+    w, dc = eq.correction()
+    assert abs(w - (-(0.8 * 5 + 0.05 * 20))) < 1e-9 and abs(dc - (-(0.8 * 3 + 0.05 * 10))) < 1e-9, (w, dc)
+    fp.ligne = b"I 0.00 -30.00 0.0 0.0\n"; _t.sleep(0.05)
+    try:
+        eq.correction(); assert False, "chute non détectée"
+    except RB.Chute:
+        pass
+    c.fermer()
+    # la correction s'ajoute bien aux angles envoyés : penche à gauche → bassin ramené à droite (D vers l'intérieur)
+    for c_ in "DG":
+        r_ = JB.charger(c_) if os.path.exists(JB.fichier_reglages(c_)) else None
+    class CentraleFixe:
+        def __init__(self, m): self.m = m
+        def mesure(self): return self.m
+    robot = [FauxServo(i, 2048) for i in range(1, 9)]
+    S.serial.Serial = lambda port, baud, timeout: FauxSerieSync(robot, timeout)
+    bus = S.Bus("FAUX")
+    rb = RB.Robot(bus, S, RB.Equilibre(CentraleFixe((5.0, 0.0, 0.0, 0.0)), kr=0.8, kdr=0.0))
+    rb._aff = _t.monotonic() + 100            # pas d'affichage pendant le test
+    rb.couple(True)
+    pp = RB.debout(0.0, 35.0)
+    rb.envoyer(pp)
+    q = RB.angles(pp)
+    pos = lambda s_: s_.m[S.POSITION] | (s_.m[S.POSITION + 1] << 8)
+    assert pos(robot[0]) == JB.vers_pas(rb.r["D"], "roulis", q["D"]["roulis"] - 4.0)
+    assert pos(robot[4]) == JB.vers_pas(rb.r["G"], "roulis", q["G"]["roulis"] + 4.0)
+    # calibration de l'orientation : on « penche » la fausse centrale à gauche (axe p négatif) puis en avant (axe r positif)
+    fp2 = FauxPico(); c2 = RB.Centrale(serie=fp2)
+    etapes = iter([(b"I 0.0 0.0 0 0\n"), (b"I 0.5 -14.0 0 0\n"), (b"I 0.0 0.0 0 0\n"), (b"I 15.0 0.3 0 0\n"), (b"I 0.0 0.0 0 0\n")])
+    def saisie(msg=""):
+        fp2.ligne = next(etapes); _t.sleep(0.05); return ""
+    fr = RB.FICHIER
+    sauve_r = fr + ".sauve" if os.path.exists(fr) else None
+    if sauve_r:
+        shutil.copy(fr, sauve_r)
+    try:
+        axes = RB.cmd_imu(c2, saisie)
+        assert axes == {"roulis": ["p", -1], "tangage": ["r", 1]}, axes
+        assert RB.charger_reglages()["imu"] == axes
+    finally:
+        c2.fermer()
+        if os.path.exists(fr):
+            os.remove(fr)
+        if sauve_r:
+            shutil.move(sauve_r, fr)
     print("tous les tests passent")
 
 
