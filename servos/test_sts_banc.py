@@ -168,6 +168,14 @@ def test():
     with contextlib.redirect_stdout(f):
         S.main()
     assert "il en faut exactement un" in f.getvalue() and all(s.sid == 1 for s in doublon)
+    # raideur : lecture, puis écriture du gain P et des zones mortes (EEPROM déverrouillée puis reverrouillée)
+    s1 = FauxServo(1)
+    s1.m[S.GAIN_P], s1.m[S.GAIN_D], s1.m[S.ZONE_CW], s1.m[S.ZONE_CCW] = 32, 32, 1, 1
+    out = lancer([s1], "raideur", "1")
+    assert "gain P  32" in out and "zones mortes 1/1" in out, out
+    out = lancer([s1], "raideur", "1", "--p", "48", "--zone", "0")
+    assert s1.m[S.GAIN_P] == 48 and s1.m[S.ZONE_CW] == 0 and s1.m[S.VERROU] == 1 and "gain P  48" in out, out
+
     # adaptateur qui renvoie l'écho des trames : il ne doit pas faire apparaître de faux servos
     FauxSerie.echo = True
     out = lancer([FauxServo(1), FauxServo(2)], "scan", "--max", "10")

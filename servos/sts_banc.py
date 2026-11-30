@@ -15,6 +15,7 @@ Protocole Feetech STS implémenté ici (seule dépendance : pyserial), pour voir
   python sts_banc.py couple 3 off          libère (off) ou bloque (on) le servo
   python sts_banc.py zero 3                fait de la position actuelle le nouveau centre (2048), en EEPROM
   python sts_banc.py zero-reset 3          remet le décalage du centre à 0
+  python sts_banc.py raideur 1 5           affiche gain P / D / I et zones mortes ; --p 48 --zone 0 pour les changer
 
 Options : --port COM5 ou /dev/ttyACM0 (sinon détection auto), --baud 1000000 (défaut des STS3215).
 """
@@ -29,6 +30,7 @@ from serial.tools import list_ports
 MODELE, ID_, BAUD = 3, 5, 6
 ANGLE_MIN, ANGLE_MAX = 9, 11
 TEMP_MAX, V_MAX, V_MIN, COUPLE_MAX = 13, 14, 15, 16
+GAIN_P, GAIN_D, GAIN_I, ZONE_CW, ZONE_CCW = 21, 22, 23, 26, 27    # asservissement de position (EEPROM)
 DECALAGE, MODE = 31, 33
 COUPLE_ON, ACCEL, CONSIGNE, VITESSE_CONS = 40, 41, 42, 46
 VERROU = 55
@@ -271,6 +273,10 @@ def main():
     s = sp.add_parser("move"); s.add_argument("id", type=int); s.add_argument("pos", type=int); s.add_argument("--vitesse", type=int, default=600)
     s = sp.add_parser("test"); s.add_argument("id", type=int); s.add_argument("--amplitude", type=int, default=400)
     s = sp.add_parser("couple"); s.add_argument("id", type=int); s.add_argument("etat", choices=["on", "off"])
+    s = sp.add_parser("raideur"); s.add_argument("ids", type=int, nargs="+")
+    s.add_argument("--p", type=int, help="nouveau gain P (plus grand = plus raide ; trop grand = le servo vibre)")
+    s.add_argument("--d", type=int, help="nouveau gain D (amortit)")
+    s.add_argument("--zone", type=int, help="nouvelle zone morte en pas (0–3 ; 0 = corrige le moindre écart)")
     for nom in ("zero", "zero-reset"):
         s = sp.add_parser(nom); s.add_argument("id", type=int)
     a = ap.parse_args()
@@ -348,6 +354,22 @@ def main():
             bus.ecrire8(a.id, COUPLE_ON, 0)
             print(f"✓ test fini · charge max {max(p[0] for p in pics):.1f} % · courant max {max(p[1] for p in pics)} mA"
                   f" · {bus.lire8(a.id, TEMPERATURE)} °C · couple libéré")
+        elif a.cmd == "raideur":
+            for i in a.ids:
+                if a.p is not None or a.d is not None or a.zone is not None:
+                    bus.eeprom(i, True)
+                    if a.p is not None:
+                        bus.ecrire8(i, GAIN_P, max(1, min(254, a.p)))
+                    if a.d is not None:
+                        bus.ecrire8(i, GAIN_D, max(0, min(254, a.d)))
+                    if a.zone is not None:
+                        bus.ecrire8(i, ZONE_CW, max(0, min(32, a.zone)))
+                        bus.ecrire8(i, ZONE_CCW, max(0, min(32, a.zone)))
+                    bus.eeprom(i, False)
+                    time.sleep(0.02)
+                b = bus.lire(i, GAIN_P, 7)
+                print(f"ID {i:3d}  {ARTICULATIONS.get(i, ''):32s} gain P {b[0]:3d} · D {b[1]:3d} · I {b[2]:3d} · "
+                      f"zones mortes {b[ZONE_CW - GAIN_P]}/{b[ZONE_CCW - GAIN_P]} pas")
         elif a.cmd == "couple":
             bus.ecrire8(a.id, COUPLE_ON, 1 if a.etat == "on" else 0)
             print(f"ID {a.id} : couple {a.etat}")
