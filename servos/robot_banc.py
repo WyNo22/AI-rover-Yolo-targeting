@@ -136,6 +136,7 @@ class Centrale:
         self.serie, self.port = serie, port
         self.axes = axes or {"roulis": ["r", 1], "tangage": ["p", 1]}
         self.brut = None
+        self.calib = None
         self.t = 0.0
         self.ref = (0.0, 0.0)
         self._fin = False
@@ -155,7 +156,12 @@ class Centrale:
             *lignes, reste = reste.split(b"\n")
             for l in lignes:
                 m = l.decode(errors="ignore").split()
-                if len(m) == 5 and m[0] == "I":
+                if len(m) == 5 and m[0] == "C":
+                    try:
+                        self.calib = tuple(float(x) for x in m[1:])
+                    except ValueError:
+                        pass
+                elif len(m) == 5 and m[0] == "I":
                     try:
                         r, p_, vr, vp = (float(x) for x in m[1:])
                     except ValueError:
@@ -180,6 +186,21 @@ class Centrale:
         r, vr = self._axe("roulis")
         p_, vp = self._axe("tangage")
         return r - self.ref[0], p_ - self.ref[1], vr, vp
+
+    def calibrer(self, delai=4.0):
+        """Demande au Pico un nouveau biais du gyroscope (robot immobile). Renvoie (bx, by, bz, g) ou None."""
+        self.attendre()
+        self.calib = None
+        try:
+            self.serie.write(b"C")
+        except Exception:
+            return None
+        t0 = time.monotonic()
+        while self.calib is None and time.monotonic() - t0 < delai:
+            time.sleep(0.02)
+        if self.calib is not None:
+            time.sleep(0.3)                     # le filtre se recale sur l'accéléromètre
+        return self.calib
 
     def zero(self, duree=1.0):
         """La position actuelle devient la référence (robot debout, d'aplomb)."""
@@ -433,8 +454,14 @@ def main():
         print(f"Port {port} · 8 servos · bassin à {a.avant:+.0f} mm en avant des pieds · TIENS LE ROBOT. Ctrl+C = retour debout, couple tenu.")
         robot.aller_debout(a.avant, a.ecart)
         if centrale is not None:
-            print("Référence de la centrale : robot debout, ne le touche pas 1 s…")
+            print("Calibration de la centrale : robot debout, NE LE TOUCHE PAS ~2 s…")
             time.sleep(0.5)
+            c = centrale.calibrer()
+            if c is None:
+                print("  ⚠ le Pico n'a pas répondu à la calibration (ancien main.py ?) : on garde celle du démarrage.")
+            else:
+                print(f"  gyro biais {c[0]:+.2f} {c[1]:+.2f} {c[2]:+.2f} °/s · gravité {c[3]:.2f} g"
+                      + ("" if 0.9 < c[3] < 1.1 else "  ⚠ devrait être ~1,00 g"))
             centrale.zero()
             robot.equilibre = Equilibre(centrale, a.kr, a.kdr, a.kt, a.kdt)
             print(f"Équilibre actif : gains roulis {a.kr} / {a.kdr}, tangage {a.kt} / {a.kdt}.")

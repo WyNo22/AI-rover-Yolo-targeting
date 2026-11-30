@@ -94,6 +94,7 @@ def test():
             def __init__(self, port=None, axes=None, serie=None): pass
             def attendre(self, delai=5.0): pass
             def zero(self, duree=1.0): pass
+            def calibrer(self, delai=4.0): return (0.1, -0.2, 0.0, 1.0)
             def mesure(self): return FausseCentrale.m
             def fermer(self): pass
         vraie = RB.Centrale; RB.Centrale = FausseCentrale
@@ -142,12 +143,19 @@ def test():
         """Port série du Pico : renvoie des lignes « I r p vr vp » qu'on peut changer en cours de route."""
         def __init__(self):
             self.ligne = b"I 0.00 0.00 0.0 0.0\n"
+            self.envoi = b""
         def read(self, n):
-            _t.sleep(0.005); return self.ligne
+            _t.sleep(0.005)
+            if self.envoi == b"C":                 # demande de calibration → réponse « C bx by bz g »
+                self.envoi = b""; return b"C 0.12 -0.30 0.05 1.002\n" + self.ligne
+            return self.ligne
+        def write(self, d):
+            self.envoi = d
         def close(self):
             pass
     fp = FauxPico()
     c = RB.Centrale(axes={"roulis": ["p", -1], "tangage": ["r", 1]}, serie=fp)
+    assert c.calibrer(2.0) == (0.12, -0.30, 0.05, 1.002), c.calib
     c.attendre(); c.zero(0.1)
     fp.ligne = b"I 3.00 -5.00 10.0 -20.0\n"; _t.sleep(0.05)
     r, p_, vr, vp = c.mesure()
