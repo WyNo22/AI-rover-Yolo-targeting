@@ -160,9 +160,21 @@ def test():
     fp.ligne = b"I 3.00 -5.00 10.0 -20.0\n"; _t.sleep(0.05)
     r, p_, vr, vp = c.mesure()
     assert (r, p_, vr, vp) == (5.0, 3.0, 20.0, 10.0), (r, p_, vr, vp)        # axes échangés + signe inversé
-    eq = RB.Equilibre(c, kr=0.8, kdr=0.05, kt=0.8, kdt=0.05)
+    eq = RB.Equilibre(c, kr=0.8, kdr=0.05, kt=0.8, kdt=0.05, zone=0, lissage=0)
     w, dc = eq.correction()
     assert abs(w - (-(0.8 * 5 + 0.05 * 20))) < 1e-9 and abs(dc - (-(0.8 * 3 + 0.05 * 10))) < 1e-9, (w, dc)
+    # zone morte : rien sous 1°, puis on part de 0 sans saut
+    class Cst:
+        def __init__(self, m): self.m = m
+        def mesure(self): return self.m
+    assert RB.Equilibre(Cst((0.8, -0.9, 0, 0)), zone=1.0, lissage=0).correction() == (0.0, 0.0)
+    w, _ = RB.Equilibre(Cst((3.0, 0, 0, 0)), kr=0.5, kdr=0, zone=1.0, lissage=0).correction()
+    assert abs(w - (-1.0)) < 1e-9, w
+    # lissage : une marche de 10° n'est pas appliquée d'un coup
+    cc = Cst((0.0, 0, 0, 0)); eq2 = RB.Equilibre(cc, kr=1.0, kdr=0, zone=0, lissage=0.1)
+    eq2.correction(); cc.m = (5.0, 0, 0, 0); _t.sleep(0.02)
+    w, _ = eq2.correction()
+    assert -5.0 < w < -0.3, w
     fp.ligne = b"I 0.00 -30.00 0.0 0.0\n"; _t.sleep(0.05)
     try:
         eq.correction(); assert False, "chute non détectée"
@@ -178,7 +190,7 @@ def test():
     robot = [FauxServo(i, 2048) for i in range(1, 9)]
     S.serial.Serial = lambda port, baud, timeout: FauxSerieSync(robot, timeout)
     bus = S.Bus("FAUX")
-    rb = RB.Robot(bus, S, RB.Equilibre(CentraleFixe((5.0, 0.0, 0.0, 0.0)), kr=0.8, kdr=0.0))
+    rb = RB.Robot(bus, S, RB.Equilibre(CentraleFixe((5.0, 0.0, 0.0, 0.0)), kr=0.8, kdr=0.0, zone=0, lissage=0))
     rb._aff = _t.monotonic() + 100            # pas d'affichage pendant le test
     rb.couple(True)
     pp = RB.debout(0.0, 35.0)

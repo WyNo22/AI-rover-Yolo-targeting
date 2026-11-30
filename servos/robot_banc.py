@@ -230,17 +230,30 @@ class Equilibre:
     - roulis : les deux roulis de hanche ramènent le bassin du côté opposé à la chute ;
     - tangage : les deux chevilles appuient sur la pointe (chute en avant) ou le talon (chute en arrière)."""
 
-    def __init__(self, centrale, kr=0.8, kdr=0.05, kt=0.8, kdt=0.05, limite=8.0, chute=25.0):
+    def __init__(self, centrale, kr=0.4, kdr=0.03, kt=0.4, kdt=0.03, limite=8.0, chute=25.0, zone=1.0, lissage=0.1):
         self.c, self.kr, self.kdr, self.kt, self.kdt = centrale, kr, kdr, kt, kdt
         self.limite, self.chute = limite, chute
+        self.zone, self.lissage = zone, lissage      # zone morte (°) · constante de temps du lissage (s)
         self.dernier = (0.0, 0.0, 0.0, 0.0)
+        self._w = self._dc = 0.0
+        self._t = None
+
+    def _morte(self, x):
+        """Pas de correction sous ±zone degrés (le robot oscillait autour de 0) ; au-delà, part de 0 sans saut."""
+        return 0.0 if abs(x) <= self.zone else x - self.zone * (1 if x > 0 else -1)
 
     def correction(self):
         r, p_, vr, vp = self.c.mesure()
         if abs(r) > self.chute or abs(p_) > self.chute:
             raise Chute(f"chute détectée (roulis {r:+.0f}°, tangage {p_:+.0f}°)")
-        w = max(-self.limite, min(self.limite, -(self.kr * r + self.kdr * vr)))
-        dc = max(-self.limite, min(self.limite, -(self.kt * p_ + self.kdt * vp)))
+        w = max(-self.limite, min(self.limite, -(self.kr * self._morte(r) + self.kdr * vr)))
+        dc = max(-self.limite, min(self.limite, -(self.kt * self._morte(p_) + self.kdt * vp)))
+        maintenant = time.monotonic()
+        if self.lissage > 0 and self._t is not None:          # lissage : pas de coups secs aux servos
+            a = min(1.0, (maintenant - self._t) / self.lissage)
+            w = self._w + a * (w - self._w)
+            dc = self._dc + a * (dc - self._dc)
+        self._t, self._w, self._dc = maintenant, w, dc
         self.dernier = (r, p_, w, dc)
         return w, dc
 
@@ -403,10 +416,12 @@ def main():
     ap.add_argument("--avant", type=float, help="bassin en avant des pieds (mm) ; par défaut celui trouvé avec « equilibre »")
     ap.add_argument("--actif", action="store_true", help="équilibre actif avec la centrale du Pico")
     ap.add_argument("--imu", help="port série du Pico (sinon trouvé tout seul)")
-    ap.add_argument("--kr", type=float, default=0.8, help="gain roulis (° de hanche par ° de penche)")
-    ap.add_argument("--kdr", type=float, default=0.05, help="gain vitesse de roulis (° par °/s)")
-    ap.add_argument("--kt", type=float, default=0.8, help="gain tangage (° de cheville par ° de penche)")
-    ap.add_argument("--kdt", type=float, default=0.05, help="gain vitesse de tangage")
+    ap.add_argument("--kr", type=float, default=0.4, help="gain roulis (° de hanche par ° de penche)")
+    ap.add_argument("--kdr", type=float, default=0.03, help="gain vitesse de roulis (° par °/s)")
+    ap.add_argument("--kt", type=float, default=0.4, help="gain tangage (° de cheville par ° de penche)")
+    ap.add_argument("--kdt", type=float, default=0.03, help="gain vitesse de tangage")
+    ap.add_argument("--zone", type=float, default=1.0, help="zone morte de l'équilibre (°) : rien sous cette penche")
+    ap.add_argument("--lissage", type=float, default=0.1, help="lissage des corrections (s) ; 0 = aucun")
     ap.add_argument("--duree", type=float, default=20.0, help="durée de « tenir » (s)")
     ap.add_argument("cmd", choices=["debout", "equilibre", "imu", "tenir", "bascule", "pas", "marche", "repos"])
     a = ap.parse_args()
@@ -463,8 +478,8 @@ def main():
                 print(f"  gyro biais {c[0]:+.2f} {c[1]:+.2f} {c[2]:+.2f} °/s · gravité {c[3]:.2f} g"
                       + ("" if 0.9 < c[3] < 1.1 else "  ⚠ devrait être ~1,00 g"))
             centrale.zero()
-            robot.equilibre = Equilibre(centrale, a.kr, a.kdr, a.kt, a.kdt)
-            print(f"Équilibre actif : gains roulis {a.kr} / {a.kdr}, tangage {a.kt} / {a.kdt}.")
+            robot.equilibre = Equilibre(centrale, a.kr, a.kdr, a.kt, a.kdt, zone=a.zone, lissage=a.lissage)
+            print(f"Équilibre actif : gains roulis {a.kr} / {a.kdr}, tangage {a.kt} / {a.kdt}, zone morte {a.zone}°, lissage {a.lissage} s.")
         if a.cmd == "tenir":
             cmd_tenir(robot, a)
         elif a.cmd == "debout":
