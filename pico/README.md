@@ -79,3 +79,16 @@ demande la valeur du multimètre et donne `CAL_BATTERIE`.
 - émetteur éteint → couple coupé en moins de 0,1 s.
 Si l'interrupteur marche à l'envers, change `ARRET_SI_HAUT` dans `brochage.py`.
 **Cette étape doit marcher avant de monter les jambes.**
+
+## Équilibre actif depuis le PC : `imu_usb.py`
+
+Pour les premiers pas du robot complet (`servos/robot_banc.py --actif`) : le Pico ne fait que lire la centrale et
+envoyer l'inclinaison au PC par son USB (~100 fois par seconde) ; c'est le PC qui pilote les servos et corrige.
+
+1. Centrale branchée comme à l'étape 2 (GP4 / GP5, 3V3, GND, AD0 à GND), **fixée bien rigide sur le bassin**.
+2. Dans Thonny : copier `lib/` sur le Pico (si ce n'est pas déjà fait), puis ouvrir `imu_usb.py` et
+   *Fichier → Enregistrer sous… → Raspberry Pi Pico* sous le nom **`main.py`**.
+3. **Fermer Thonny** (sinon il garde le port du Pico), débrancher / rebrancher le Pico.
+   La LED s'allume ~1 s (calibration du gyroscope : robot immobile), puis clignote lentement : il envoie.
+   Elle clignote vite : la centrale ne répond pas (câblage).
+4. Sur le PC : `python robot_banc.py imu` (une fois), puis `tenir`, puis `--actif pas`.
