@@ -20,6 +20,7 @@ Réglages : --periode 6.0 (s par pas complet D + G) --decalage 15 (mm de déport
            --ecart 35 (pieds à ±35 mm du centre, rapprochés sous le corps : sans roulis de cheville, un petit déport
            suffit alors pour mettre le poids sur un pied et les pieds penchent à peine)
            --attente 0.4 (pause au-dessus du pied d'appui avant de lever l'autre pied, en part de la phase)
+           --compense 10 (mm de déport en plus pendant la levée : le bassin s'affaisse côté pied levé sinon)
            --pas 30 (mm, marche) --cycles 2 --avant (mm, sinon celui d'« equilibre »)
 Ctrl+C : le robot revient lentement debout et garde le couple (il ne s'effondre pas).
 """
@@ -72,9 +73,10 @@ def pieds(phase, a):
         x = (v - w) / (1 - w)
         return lisse(x), math.sin(math.pi * x)
 
+    c = getattr(a, "compense", 0.0)          # déport en plus pendant la levée (affaissement de la jambe d'appui)
     if p < 0.25:
         u, l = vol(p / 0.25)
-        s = S
+        s = S + c * l
         xd, zd = -L / 2 + L * u, H - h * l
         xg, zg = L / 2 - L * u, H
     elif p < 0.5:
@@ -82,7 +84,7 @@ def pieds(phase, a):
         xd, zd, xg, zg = L / 2, H, -L / 2, H
     elif p < 0.75:
         u, l = vol((p - 0.5) / 0.25)
-        s = -S
+        s = -S - c * l
         xg, zg = -L / 2 + L * u, H - h * l
         xd, zd = L / 2 - L * u, H
     else:
@@ -202,6 +204,8 @@ def main():
     ap.add_argument("--periode", type=float, default=6.0, help="durée d'un cycle complet (pas D + pas G), s")
     ap.add_argument("--decalage", type=float, default=15.0, help="déport latéral du bassin (mm)")
     ap.add_argument("--ecart", type=float, default=35.0, help="pieds à ±ecart mm du centre (45 = sous les hanches)")
+    ap.add_argument("--compense", type=float, default=10.0,
+                    help="déport en plus vers le pied d'appui pendant que l'autre pied est levé (mm) : contre l'affaissement")
     ap.add_argument("--attente", type=float, default=0.4, help="part de chaque phase de pas passée immobile avant de lever le pied (0–0,8)")
     ap.add_argument("--levee", type=float, default=15.0, help="hauteur de levée du pied (mm)")
     ap.add_argument("--pas", type=float, default=30.0, help="longueur d'un pas (mm), commande marche")

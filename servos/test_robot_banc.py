@@ -106,6 +106,10 @@ def test():
     p = RB.pieds(0.125, B)                       # pied D en l'air, bassin à +15 mm vers la gauche
     pied_g_monde = RB.ECART + B.decalage + p["G"][2]   # position du pied G dans le repère du robot (gauche = +)
     assert abs(pied_g_monde - 35.0) < 1e-6 and 35.0 - 32.5 < B.decalage < 35.0 + 32.5
+    # compensation : pendant la levée du pied D, le bassin va encore plus vers la gauche (au maximum de la levée)
+    class C: decalage, pas, levee, periode, avant, ecart, attente, compense = 12.0, 0.0, 10.0, 8.0, 0.0, 35.0, 0.4, 10.0
+    sans = RB.pieds(0.05, C)["G"][2]; pic = min(RB.pieds(i / 1000, C)["G"][2] for i in range(0, 250))
+    assert abs(sans - (-10 - 12)) < 1e-6 and abs(pic - (-10 - 22)) < 0.1, (sans, pic)
     print("tous les tests passent")
 
 
