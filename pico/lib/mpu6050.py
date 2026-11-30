@@ -13,8 +13,11 @@ class MPU6050:
         self.i2c, self.adr = i2c, adr
         self.qui = i2c.readfrom_mem(adr, 0x75, 1)[0]
         self._w(0x6B, 0x80)                    # réinitialisation
-        time.sleep_ms(100)
-        self._w(0x6B, 0x01)                    # réveil, horloge sur le gyroscope X
+        time.sleep_ms(150)
+        self._w(0x6B, 0x00)                    # réveil (oscillateur interne : accepté par tous les clones)
+        time.sleep_ms(20)
+        self._w(0x6B, 0x01)                    # horloge sur le gyroscope X (plus stable)
+        time.sleep_ms(20)
         self._w(0x19, 0x00)                    # 1 kHz
         self._w(0x1A, 0x03)                    # filtre passe-bas 44 Hz
         self._w(0x1B, 0x08)                    # gyroscope ±500 °/s → 65,5 pas par °/s
@@ -23,6 +26,14 @@ class MPU6050:
 
     def _w(self, reg, v):
         self.i2c.writeto_mem(self.adr, reg, bytes([v]))
+
+    def muette(self, n=20):
+        """True si la puce ne renvoie que des zéros (endormie, ou mal alimentée)."""
+        for _ in range(n):
+            if any(self.brut()):
+                return False
+            time.sleep_ms(5)
+        return True
 
     def brut(self):
         return struct.unpack(">7h", self.i2c.readfrom_mem(self.adr, 0x3B, 14))

@@ -18,6 +18,11 @@ while B.MPU not in i2c.scan():          # centrale absente : la LED clignote vit
     i2c = B.i2c()
 
 imu = MPU6050(i2c, B.MPU)
+while imu.muette():                     # que des zéros : on la réveille encore (clone, alimentation instable…)
+    led.toggle()
+    print("E centrale muette (que des zeros) : puce 0x%02X, alimentation / condensateur du regulateur ?" % imu.qui)
+    time.sleep_ms(500)
+    imu = MPU6050(i2c, B.MPU)
 led.on()
 imu.calibrer_gyro(400)                  # ~1 s, robot immobile
 filtre = Inclinaison(alpha=0.98)
