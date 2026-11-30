@@ -194,11 +194,12 @@ class Bus:
 
 # ── outils ────────────────────────────────────────────────────────────────────
 def trouver_port():
-    ports = list(list_ports.comports())
+    ports = [p for p in list_ports.comports() if p.vid != 0x2E8A]      # jamais le Pico (centrale)
     pref = [p for p in ports if (p.vid == 0x1A86) or "ACM" in p.device or "CH34" in (p.description or "")]
     choix = pref or [p for p in ports if "USB" in (p.description or "") or "USB" in p.device or "ACM" in p.device]
     if not choix:
-        sys.exit("Aucun port série trouvé : adaptateur branché en USB, cavalier sur B ? (python sts_banc.py ports)")
+        sys.exit("Adaptateur des servos introuvable (le Pico ne compte pas) : branché en USB, cavalier sur B ? "
+                 "(python sts_banc.py ports)")
     return choix[0].device
 
 
