@@ -34,6 +34,8 @@ def test():
     dossier_essais = tempfile.mkdtemp()
     JR.DOSSIER = dossier_essais                      # les essais des tests ne vont pas dans servos/essais
     envois = []
+    reponses = []                                    # réponses aux questions de fin d'essai (vide = Entrée)
+    RB.question = lambda msg: reponses.pop(0) if reponses else ""
     JR.envoyer = lambda fichiers, message, racine=None: (envois.append((fichiers, message)), (True, ""))[1]
     class A: decalage, pas, levee, periode, avant, ecart, attente = 35.0, 30.0, 15.0, 4.0, 0.0, 45.0, 0.4
     # continuité : pas de saut de position entre deux instants proches, sur tout le cycle
@@ -192,6 +194,10 @@ def test():
             FausseCentrale.m = (0.0, 0.0, 0.0, 0.0)
             out = lancer(robot, "--pousse", "0.05", "jeu")
             assert "Fini" in out and "Essai enregistré" in out, out
+            reponses[:] = ["o", "au 2e pas", "pied D accroché"]
+            out = lancer(robot, "--periode", "0.8", "--cycles", "1", "--sans-envoi", "pas")
+            der = open(os.path.join(dossier_essais, "journal.csv")).read().strip().splitlines()[-1]
+            assert ",pas,rattrape," in der and "au 2e pas" in der and "pied D accroch" in der, der
             out = lancer(robot, "--periode", "0.8", "--cycles", "1", "--sans-envoi", "marche")
             der = open(os.path.join(dossier_essais, "journal.csv")).read().strip().splitlines()[-1]
             assert ",marche,fini," in der and "pas envoyé" not in out and "Envoi" not in out, (der, out)

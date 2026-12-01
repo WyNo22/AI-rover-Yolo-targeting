@@ -755,6 +755,7 @@ def main():
     ap.add_argument("--vol-max", type=float, default=0.6, help="balancier : durée max d'un pied en l'air (s)")
     ap.add_argument("--t-bascule", type=float, default=0.35, help="balancier : durée du déport du bassin (s)")
     ap.add_argument("--avance", type=float, default=0.0, help="balancier : longueur de pas (mm), 0 = sur place")
+    ap.add_argument("--sans-question", action="store_true", help="ne pas demander à la fin s'il est tombé")
     ap.add_argument("--sans-envoi", action="store_true", help="ne pas pousser l'essai sur git à la fin")
     ap.add_argument("cmd", choices=["debout", "equilibre", "imu", "tenir", "bascule", "pas", "marche", "appui", "jeu",
                                     "balancier", "cdm", "envoyer", "repos"])
@@ -870,15 +871,34 @@ def main():
         if centrale is not None:
             centrale.fermer()
         if journal is not None:
-            fin_essai(journal, resultat, detail, envoi=not a.sans_envoi and reg.get("envoi", True))
+            fin_essai(journal, resultat, detail, envoi=not a.sans_envoi and reg.get("envoi", True),
+                      demander=not a.sans_question)
     if resultat == "erreur_bus":
         sys.exit(1)
 
 
-def fin_essai(journal, resultat, detail, envoi=True):
-    """Écrit les fichiers de l'essai et, si possible, les pousse sur git."""
+def question(msg):
+    """Question posée à la fin de l'essai (remplacée dans les tests)."""
+    try:
+        return input(msg).strip()
+    except (EOFError, KeyboardInterrupt):
+        return ""
+
+
+def fin_essai(journal, resultat, detail, envoi=True, demander=True):
+    """Demande ce qui s'est passé, écrit les fichiers de l'essai et, si possible, les pousse sur git."""
     if resultat != "fini":
         detail = f"{detail} (étape : {journal.etape})".strip()
+    if demander:
+        print()
+        rep = question("Il est tombé, ou tu l'as rattrapé / retenu ? [o = oui, Entrée = non] ").lower()
+        tombe = rep.startswith(("o", "y", "1"))
+        quand = question("  À peu près quand / à quel moment ? (Entrée pour passer) ") if tombe else ""
+        remarque = question("Une remarque sur l'essai ? (Entrée pour passer) ")
+        journal.meta["observation"] = {"tombe_ou_rattrape": tombe, "quand": quand, "remarque": remarque}
+        if tombe and resultat == "fini":
+            resultat = "rattrape"
+        detail = "; ".join(x for x in (detail, f"rattrapé : {quand}" if tombe else "", remarque) if x)
     fichiers = journal.fermer(resultat, detail)
     print(f"Essai enregistré : essais/{journal.nom}.csv ({len(journal.lignes)} lignes)"
           + (" + graphique .png" if any(f.endswith(".png") for f in fichiers) else ""))
