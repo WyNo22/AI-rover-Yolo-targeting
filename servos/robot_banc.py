@@ -22,6 +22,9 @@ Mesures (chaque essai est enregistré dans essais/ : CSV + graphique + résumé,
                                               lentement le bassin (--ki 1.0 --kp 0.5, --sans-recalage pour mesurer seul)
   python robot_banc.py cdm                    centre de masse : penche-le à la main sur chaque bord des pieds jusqu'au
                                               point d'équilibre (--pied-avant 60 --pied-arriere 35 --pied-largeur 47)
+  python robot_banc.py balancier              marche en balancier rythmée par la centrale : chaque pied ne se lève que
+                                              quand le robot penche sur l'autre (--seuil 2 --crete 7 --levee --avance 0
+                                              --decalage --duree) ; jamais sur un pied à l'arrêt
   python robot_banc.py jeu                    debout sans correction : pousse-le dans les 4 directions (mesure du jeu)
   python robot_banc.py envoyer                renvoie sur git les essais qui n'ont pas pu partir (--sans-envoi : jamais)
 
@@ -495,6 +498,80 @@ def cmd_appui(robot, a, journal=None):
     return resultats
 
 
+def cmd_balancier(robot, a, journal=None):
+    """Marche en balancier, rythmée par la centrale (pas par une horloge).
+    Le robot n'a jamais besoin de tenir sur un pied : il se balance d'un pied sur l'autre, et chaque pied ne se lève
+    QUE quand la centrale voit le robot penché sur l'autre pied ; il se repose dès que le balancement repart dans
+    l'autre sens (ou s'il penche du côté du pied levé : rattrapage). La penche est anticipée de `anticipe` secondes
+    pour compenser le retard des servos.
+      bascule : le bassin part vers le pied d'appui (±decalage mm) jusqu'à ce que la penche dépasse `seuil`
+      levee   : pied levé (et avancé de `avance` mm) ; se repose si la penche atteint `crete`, si le robot repart
+                dans l'autre sens, ou au bout de `vol_max` s
+      pose    : pied reposé, puis on change de côté."""
+    c = robot.centrale
+    sg = 1.0                                       # +1 : appui sur G (penche > 0 vers SA gauche), pied D levé
+    etat, t_etat = "bascule", time.monotonic()
+    s, h = 0.0, 0.0
+    x = {"D": 0.0, "G": 0.0}
+    L = a.avance
+    v_s = max(a.decalage, 1.0) / a.t_bascule       # mm/s du déport
+    v_h = a.levee / 0.12                            # le pied monte en ~0,12 s
+    v_x = max(L, 1.0) / 0.35
+    pas_faits, debuts = 0, []
+    e = a.ecart - ECART
+    H = JB.H_DEBOUT
+    t0 = time.monotonic()
+    print(f"Balancier {a.duree:.0f} s : déport ±{a.decalage:g} mm, levée {a.levee:g} mm, avance {L:g} mm par pas, "
+          f"levée dès {a.seuil:g}° de penche, repose à {a.crete:g}° (anticipation {a.anticipe * 1000:.0f} ms).")
+    n = 0
+    while time.monotonic() - t0 < a.duree:
+        r, p_, vr, vp = c.mesure()
+        penche = sg * (r + vr * a.anticipe)        # > 0 : penché sur le pied d'appui
+        v_retour = sg * vr                          # < 0 : le balancement repart vers le pied levé
+        leve = "D" if sg > 0 else "G"
+        appui = "G" if sg > 0 else "D"
+        dt = 0.02
+        maintenant = time.monotonic()
+        if etat == "bascule":
+            s += max(-v_s * dt, min(v_s * dt, sg * a.decalage - s))
+            if penche >= a.seuil:
+                etat, t_etat = "levee", maintenant
+                debuts.append(maintenant - t0)
+        elif etat == "levee":
+            s += max(-v_s * dt, min(v_s * dt, sg * a.decalage - s))
+            h = min(a.levee, h + v_h * dt)
+            x[leve] += max(-v_x * dt, min(v_x * dt, L / 2 - x[leve]))
+            x[appui] += max(-v_x * dt, min(v_x * dt, -L / 2 - x[appui]))
+            if (penche >= a.crete or penche < 0 or (h >= a.levee and v_retour < -a.v_retour)
+                    or maintenant - t_etat > a.vol_max):
+                etat, t_etat = "pose", maintenant
+        elif etat == "pose":
+            h = max(0.0, h - v_h * dt)
+            if h <= 0.0:
+                pas_faits += 1
+                sg = -sg
+                etat, t_etat = "bascule", maintenant
+        leve, appui = ("D", "G") if sg > 0 else ("G", "D")
+        if journal:
+            journal.etape_(f"bascule vers {appui}" if etat == "bascule" else f"{etat} {leve}")
+        hd = h if leve == "D" else 0.0
+        hg = h if leve == "G" else 0.0
+        robot.envoyer({"D": (x["D"] - a.avant, H - hd, e + s), "G": (x["G"] - a.avant, H - hg, e - s)})
+        n += 1
+        time.sleep(max(0.0, t0 + n * dt - time.monotonic()))
+    # fin : pied reposé, bassin et pieds recentrés doucement
+    if journal:
+        journal.etape_("retour")
+    p0 = {"D": (x["D"] - a.avant, H, e + s), "G": (x["G"] - a.avant, H, e - s)}
+    robot.transition(p0, debout(a.avant, a.ecart), 1.5)
+    periode = (debuts[-1] - debuts[0]) / (len(debuts) - 1) * 2 if len(debuts) > 2 else None
+    res = {"pas": pas_faits, "periode_s": round(periode, 2) if periode else None}
+    if journal:
+        journal.meta["balancier"] = res
+    print(f"✓ {pas_faits} pas" + (f", un cycle (pas D + pas G) toutes les {periode:.2f} s" if periode else ""))
+    return res
+
+
 def cmd_jeu(robot, a, journal=None):
     """Mesure du jeu et de la souplesse : robot debout, aucune correction, on le pousse à la main dans les
     4 directions pendant que tout est enregistré (centrale + servos relus plus souvent)."""
@@ -671,9 +748,16 @@ def main():
     ap.add_argument("--pied-avant", type=float, default=60.0, help="cdm : cheville → bout de la semelle (mm)")
     ap.add_argument("--pied-arriere", type=float, default=35.0, help="cdm : cheville → talon (mm)")
     ap.add_argument("--pied-largeur", type=float, default=47.0, help="cdm : largeur de la semelle (mm)")
+    ap.add_argument("--seuil", type=float, default=2.0, help="balancier : penche (°) sur le pied d'appui pour lever l'autre")
+    ap.add_argument("--crete", type=float, default=7.0, help="balancier : penche (°) à laquelle on repose le pied")
+    ap.add_argument("--anticipe", type=float, default=0.12, help="balancier : anticipation de la penche (s)")
+    ap.add_argument("--v-retour", type=float, default=5.0, help="balancier : repose dès que le robot revient à plus de x °/s")
+    ap.add_argument("--vol-max", type=float, default=0.6, help="balancier : durée max d'un pied en l'air (s)")
+    ap.add_argument("--t-bascule", type=float, default=0.35, help="balancier : durée du déport du bassin (s)")
+    ap.add_argument("--avance", type=float, default=0.0, help="balancier : longueur de pas (mm), 0 = sur place")
     ap.add_argument("--sans-envoi", action="store_true", help="ne pas pousser l'essai sur git à la fin")
     ap.add_argument("cmd", choices=["debout", "equilibre", "imu", "tenir", "bascule", "pas", "marche", "appui", "jeu",
-                                    "cdm", "envoyer", "repos"])
+                                    "balancier", "cdm", "envoyer", "repos"])
     a = ap.parse_args()
     reg = charger_reglages()
     if a.avant is None:
@@ -695,7 +779,7 @@ def main():
             c.fermer()
         return
     centrale = None
-    obligatoire = a.actif or a.cmd in ("tenir", "cdm")
+    obligatoire = a.actif or a.cmd in ("tenir", "cdm", "balancier")
     if obligatoire and "imu" not in reg:
         sys.exit("✗ orientation de la centrale inconnue : lance d'abord « python robot_banc.py imu ».")
     if "imu" in reg and a.cmd not in ("repos", "debout"):
@@ -739,16 +823,18 @@ def main():
                 print(f"  gyro biais {c[0]:+.2f} {c[1]:+.2f} {c[2]:+.2f} °/s · gravité {c[3]:.2f} g"
                       + ("" if 0.9 < c[3] < 1.1 else "  ⚠ devrait être ~1,00 g"))
             centrale.zero()
-            if obligatoire and a.cmd not in ("appui", "jeu", "cdm"):
+            if obligatoire and a.cmd not in ("appui", "jeu", "cdm", "balancier"):
                 robot.equilibre = Equilibre(centrale, a.kr, a.kdr, a.kt, a.kdt, zone=a.zone, lissage=a.lissage)
                 print(f"Équilibre actif : gains roulis {a.kr} / {a.kdr}, tangage {a.kt} / {a.kdt}, zone morte {a.zone}°, lissage {a.lissage} s.")
-        if a.cmd in ("tenir", "bascule", "pas", "marche", "appui", "jeu", "cdm"):
+        if a.cmd in ("tenir", "bascule", "pas", "marche", "appui", "jeu", "cdm", "balancier"):
             journal = JR.Journal(a.cmd, {k: v for k, v in vars(a).items()}, reg,
                                  {c: robot.r[c] for c in ("D", "G")})
             robot.journal = journal
         if a.cmd == "cdm":
             if cmd_cdm(robot, centrale, a, journal) is None:
                 resultat = "rate"
+        elif a.cmd == "balancier":
+            cmd_balancier(robot, a, journal)
         elif a.cmd == "appui":
             cmd_appui(robot, a, journal)
             print("✓ Fini, robot debout (couple tenu).")

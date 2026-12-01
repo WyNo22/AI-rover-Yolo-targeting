@@ -127,7 +127,7 @@ def test():
             ten = [e for e in meta["etapes"] if e["etape"] == "tenue 5 mm"][0]
             assert ten["charge_max_pct"] and ten["ecart_suivi_max_deg"], ten          # servos relus
             import csv as _csv
-            lignes = list(_csv.DictReader(open(os.path.join(dossier_essais, js[-1][:-5] + ".csv"))))
+            lignes = list(_csv.DictReader(open(os.path.join(dossier_essais, js[-1][:-5] + ".csv"), encoding="utf-8")))
             assert lignes and lignes[0]["roulis"] != "" and any(l["mes_G_genou"] != "" for l in lignes)
             # pied G d'appui : bassin vers la gauche, pied D levé
             class N: ecart, avant = 35.0, 20.0
@@ -166,6 +166,29 @@ def test():
             assert abs(cdm["hauteur_mm"] - 400) < 1 and abs(cdm["lateral_mm"] - 5) < 0.5, (cdm, out)
             assert abs(cdm["avant_cheville_mm"] - 20) < 1 and abs(cdm["hauteur_controle_mm"] - 400) < 1, cdm
             assert "Centre de masse" in out and "Essai enregistré" in out, out
+            # balancier : une centrale qui se balance (±6°, 1 s) → les pieds ne se lèvent que du bon côté
+            import time as _tt, math as _mm
+            t_b = _tt.monotonic()
+            class Balance(FausseCentrale):
+                def mesure(self):
+                    w = 2 * _mm.pi / 1.0; t = _tt.monotonic() - t_b
+                    return (6 * _mm.sin(w * t), 0.0, 6 * w * _mm.cos(w * t) * 57.3 / 57.3 * 1.0, 0.0)
+            RB.Centrale = Balance
+            out = lancer(robot, "--duree", "3", "--levee", "8", "balancier")
+            RB.Centrale = FausseCentrale
+            assert "pas" in out and "Essai enregistré" in out, out
+            jb = sorted(f for f in os.listdir(dossier_essais) if f.endswith("_balancier.csv"))[-1]
+            lb = list(_csv.DictReader(open(os.path.join(dossier_essais, jb), encoding="utf-8")))
+            mb = json.load(open(os.path.join(dossier_essais, jb[:-4] + ".json"), encoding="utf-8"))
+            assert mb["balancier"]["pas"] >= 3, mb["balancier"]
+            for l in lb:                                   # pied D levé → le robot penche à gauche (sur G), et inversement
+                if l["etape"].startswith(("levee", "pose")) and l["roulis"]:
+                    r_ = float(l["roulis"])
+                    hd_ = float(l["cmd_D_genou"]); 
+                    if l["etape"].endswith("D"):
+                        assert r_ > -3, (l["t"], l["etape"], r_)
+                    else:
+                        assert r_ < 3, (l["t"], l["etape"], r_)
             FausseCentrale.m = (0.0, 0.0, 0.0, 0.0)
             out = lancer(robot, "--pousse", "0.05", "jeu")
             assert "Fini" in out and "Essai enregistré" in out, out

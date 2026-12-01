@@ -23,6 +23,11 @@ ARTIC = ("roulis", "hanche", "genou", "cheville")
 COTES = ("D", "G")
 
 
+def _ascii(v):
+    import unicodedata
+    return unicodedata.normalize("NFKD", str(v)).encode("ascii", "ignore").decode()
+
+
 def _f(v, n=2):
     return "" if v is None else f"{v:.{n}f}"
 
@@ -137,7 +142,7 @@ class Journal:
     def fermer(self, resultat, detail=""):
         """Écrit le CSV, le JSON, le graphique et la ligne du journal. Renvoie la liste des fichiers écrits."""
         base = os.path.join(self.dossier, self.nom)
-        with open(base + ".csv", "w", newline="") as f:
+        with open(base + ".csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(self.entete())
             w.writerows(self.lignes)
@@ -145,7 +150,7 @@ class Journal:
         resume = self.resume()
         self.meta.update({"resultat": resultat, "detail": detail, "duree_s": duree, "etapes": resume,
                           "notes": self.notes, "lignes": len(self.lignes)})
-        with open(base + ".json", "w") as f:
+        with open(base + ".json", "w", encoding="utf-8") as f:
             json.dump(self.meta, f, indent=1, ensure_ascii=False)
         fichiers = [base + ".csv", base + ".json"]
         if self.graphique(base + ".png"):
@@ -156,12 +161,12 @@ class Journal:
         pmax = max((abs(d.get("tangage_max", 0)) for d in resume), default=0)
         opts = " ".join(f"{k}={v}" for k, v in sorted(self.meta["options"].items())
                         if k not in ("port", "imu", "baud", "cmd"))
-        with open(jr, "a", newline="") as f:
+        with open(jr, "a", newline="", encoding="ascii", errors="replace") as f:   # ASCII : lisible partout
             w = csv.writer(f)
             if nouveau:
                 w.writerow(["essai", "commande", "resultat", "duree_s", "derniere_etape", "roulis_max", "tangage_max",
                             "detail", "options"])
-            w.writerow([self.nom, self.commande, resultat, duree, self.etape, rmax, pmax, detail, opts])
+            w.writerow([_ascii(v) for v in (self.nom, self.commande, resultat, duree, self.etape, rmax, pmax, detail, opts)])
         fichiers.append(jr)
         return fichiers
 
