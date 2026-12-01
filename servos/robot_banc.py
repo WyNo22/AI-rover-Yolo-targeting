@@ -765,7 +765,7 @@ def main():
     ap.add_argument("--attente-bal", type=float, default=0.2, help="balancier : attente après le déport avant de lever (s)")
     ap.add_argument("--biais", type=float, default=0.0,
                     help="balancier / pas / marche : bassin décalé en permanence de x mm vers SA gauche (− : droite)")
-    ap.add_argument("--rappel", type=float, default=2.0,
+    ap.add_argument("--rappel", type=float, default=0.0,
                     help="balancier : déport en plus (mm par °) si le robot reste penché du mauvais côté")
     ap.add_argument("--rappel-max", type=float, default=12.0, help="balancier : déport en plus au maximum (mm)")
     ap.add_argument("--vol-max", type=float, default=0.6, help="balancier : durée max d'un pied en l'air (s)")
