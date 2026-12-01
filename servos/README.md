@@ -157,5 +157,25 @@ tangage → les chevilles appuient sur la pointe ou le talon. Au-delà de 25° d
 | 2 | `python robot_banc.py tenir` | debout 20 s, pousse-le doucement : il doit se redresser au lieu de tomber |
 | 3 | `python robot_banc.py --actif bascule` puis `--actif pas` puis `--actif marche` | mêmes réglages qu'avant, avec la correction |
 
-Gains : `--kr 0.8 --kdr 0.05` (roulis), `--kt 0.8 --kdt 0.05` (tangage). Il oscille ou tremble : baisse les gains
-(÷2). Il réagit trop mollement : monte `--kr` par pas de 0,3.
+Gains par défaut : `--kr 0.4 --kdr 0.03` (roulis), `--kt 0.4 --kdt 0.03` (tangage), `--zone 1` (° sans correction),
+`--lissage 0.1` (s). Réglage qui a marché (déc. 2026) : `--kr 0.35 --kt 0.25 --kdr 0.02 --kdt 0.02 --decalage 14
+--compense 12 --levee 5 --pas 10 --periode 10`. Il oscille : baisse les gains ; trop mou : monte-les par 0,05.
+
+### Essais mesurés et jalon « tenir sur un pied »
+
+Chaque essai (`tenir`, `bascule`, `pas`, `marche`, `appui`, `jeu`) est enregistré dans `essais/` :
+- `AAAAMMJJ_HHMMSS_<commande>.csv` : ~50 lignes par seconde, avec l'étape, l'inclinaison, les corrections, et pour
+  chaque servo l'angle demandé, l'angle mesuré et la charge (2 servos relus par consigne, à tour de rôle : `--lectures`) ;
+- `.json` : toutes les options, `robot.json`, les réglages des jambes, le résultat et un résumé par étape ;
+- `.png` : le graphique ; `journal.csv` : une ligne par essai.
+
+À la fin, l'essai est **poussé sur git tout seul** (`git pull` puis `git push`) pour être analysé sans copier-coller.
+Le code mis à jour arrive au passage. `--sans-envoi` (ou `"envoi": false` dans `robot.json`) pour ne pas envoyer ;
+`python robot_banc.py envoyer` renvoie ceux qui n'ont pas pu partir.
+
+| Commande | Ce qu'on mesure |
+|---|---|
+| `python robot_banc.py appui` | **le jalon** : bassin au-dessus du pied G (`--cote D` pour l'autre), pied levé de 2, 5, 10 puis 20 mm (`--paliers`), 5 s à chaque palier (`--tenue`). La centrale déplace **lentement** tout le bassin (`--ki 1.0 --kp 0.5`, ±20 mm, 15 mm/s max) au lieu de tourner les hanches d'un coup ; `--sans-recalage` pour seulement mesurer |
+| `python robot_banc.py jeu` | debout, aucune correction : suis les consignes (pousse à gauche, lâche, à droite, en avant, en arrière, 4 s chacune) ; on compare la penche mesurée par la centrale aux angles relus des servos → jeu et souplesse hors servos |
+
+Tant que `appui` ne tient pas 5 s à 10–20 mm sur chaque pied, la marche lente ne peut pas être fiable.

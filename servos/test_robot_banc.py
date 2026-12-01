@@ -29,6 +29,12 @@ def lancer(servos, *args):
 
 
 def test():
+    import tempfile
+    import journal as JR
+    dossier_essais = tempfile.mkdtemp()
+    JR.DOSSIER = dossier_essais                      # les essais des tests ne vont pas dans servos/essais
+    envois = []
+    JR.envoyer = lambda fichiers, message, racine=None: (envois.append((fichiers, message)), (True, ""))[1]
     class A: decalage, pas, levee, periode, avant, ecart, attente = 35.0, 30.0, 15.0, 4.0, 0.0, 45.0, 0.4
     # continuité : pas de saut de position entre deux instants proches, sur tout le cycle
     prec = RB.pieds(0.0, A)
@@ -108,6 +114,47 @@ def test():
             assert "Équilibre actif pendant" in out and "✓ Fini." in out, out
             out = lancer(robot, "--actif", "--periode", "0.8", "--cycles", "1", "pas")
             assert "Équilibre actif : gains" in out and "Fini, robot debout" in out, out
+            # journal : un essai = CSV + JSON (+ PNG) + une ligne de journal.csv, puis envoyé
+            n0 = len(envois)
+            out = lancer(robot, "--tenue", "0.3", "--paliers", "2,5", "appui")
+            assert "Fini, robot debout" in out and "Essai enregistré" in out and "✓ envoyé" in out, out
+            assert len(envois) == n0 + 1
+            js = sorted(f for f in os.listdir(dossier_essais) if f.endswith("_appui.json"))
+            meta = json.load(open(os.path.join(dossier_essais, js[-1])))
+            assert meta["resultat"] == "fini", meta
+            noms = [e["etape"] for e in meta["etapes"]]
+            assert "tenue 2 mm" in noms and "tenue 5 mm" in noms and "retour" in noms, noms
+            ten = [e for e in meta["etapes"] if e["etape"] == "tenue 5 mm"][0]
+            assert ten["charge_max_pct"] and ten["ecart_suivi_max_deg"], ten          # servos relus
+            import csv as _csv
+            lignes = list(_csv.DictReader(open(os.path.join(dossier_essais, js[-1][:-5] + ".csv"))))
+            assert lignes and lignes[0]["roulis"] != "" and any(l["mes_G_genou"] != "" for l in lignes)
+            # pied G d'appui : bassin vers la gauche, pied D levé
+            class N: ecart, avant = 35.0, 20.0
+            pa = RB.pose_appui(N, 15.0, 5.0, 0.0)
+            assert pa["D"][1] == JB.H_DEBOUT - 5.0 and pa["G"][1] == JB.H_DEBOUT and pa["D"][2] > pa["G"][2], pa
+            # recalage : penche à gauche (roulis +3°) → bassin poussé vers la droite (recalage latéral < 0)
+            FausseCentrale.m = (3.0, 0.0, 0.0, 0.0)
+            out = lancer(robot, "--tenue", "0.5", "--paliers", "2", "--ki", "5", "appui")
+            meta = json.load(open(os.path.join(dossier_essais, sorted(f for f in os.listdir(dossier_essais) if f.endswith("_appui.json"))[-1])))
+            ten = [e for e in meta["etapes"] if e["etape"] == "tenue 2 mm"][0]
+            assert ten["recalage_lat_fin_mm"] < -1, ten
+            # sans recalage : rien ne bouge
+            out = lancer(robot, "--tenue", "0.3", "--paliers", "2", "--sans-recalage", "appui")
+            meta = json.load(open(os.path.join(dossier_essais, sorted(f for f in os.listdir(dossier_essais) if f.endswith("_appui.json"))[-1])))
+            assert "recalage_lat_fin_mm" not in [e for e in meta["etapes"] if e["etape"] == "tenue 2 mm"][0]
+            # chute pendant l'appui : enregistrée avec l'étape
+            FausseCentrale.m = (30.0, 0.0, 0.0, 0.0)
+            out = lancer(robot, "--tenue", "0.3", "--paliers", "2", "appui")
+            assert "chute détectée" in out, out
+            der = open(os.path.join(dossier_essais, "journal.csv")).read().strip().splitlines()[-1]
+            assert ",chute," in der and "deport" in der, der
+            FausseCentrale.m = (0.0, 0.0, 0.0, 0.0)
+            out = lancer(robot, "--pousse", "0.05", "jeu")
+            assert "Fini" in out and "Essai enregistré" in out, out
+            out = lancer(robot, "--periode", "0.8", "--cycles", "1", "--sans-envoi", "marche")
+            der = open(os.path.join(dossier_essais, "journal.csv")).read().strip().splitlines()[-1]
+            assert ",marche,fini," in der and "pas envoyé" not in out and "Envoi" not in out, (der, out)
             FausseCentrale.m = (40.0, 0.0, 0.0, 0.0)
             out = lancer(robot, "--duree", "0.3", "tenir")
             assert "chute détectée" in out and "retour debout" in out, out
@@ -218,7 +265,35 @@ def test():
             os.remove(fr)
         if sauve_r:
             shutil.move(sauve_r, fr)
+    # envoi git réel sur un dépôt jetable : commit des seuls fichiers d'essai, pull --rebase si le distant a avancé
+    test_envoi_git()
     print("tous les tests passent")
+
+
+def test_envoi_git():
+    import subprocess, tempfile, importlib
+    import journal as JR
+    JR = importlib.reload(JR)
+    d = tempfile.mkdtemp()
+    g = lambda cwd, *a: subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, check=True).stdout
+    nu, pc, moi = os.path.join(d, "nu.git"), os.path.join(d, "pc"), os.path.join(d, "moi")
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "b", nu], check=True)
+    for rep in (pc, moi):
+        subprocess.run(["git", "clone", "-q", nu, rep], check=True, capture_output=True)
+        g(rep, "config", "user.email", "t@t"); g(rep, "config", "user.name", "t")
+    open(os.path.join(moi, "code.py"), "w").write("v1\n"); g(moi, "add", "."); g(moi, "commit", "-qm", "c1")
+    g(moi, "push", "-q", "-u", "origin", "HEAD:b")
+    g(pc, "fetch", "-q"); g(pc, "checkout", "-q", "-b", "b", "--track", "origin/b")
+    open(os.path.join(moi, "code.py"), "w").write("v2\n"); g(moi, "commit", "-qam", "c2"); g(moi, "push", "-q")
+    open(os.path.join(pc, "local.json"), "w").write("{}")            # fichier non suivi : ne doit pas partir
+    os.makedirs(os.path.join(pc, "servos", "essais"))
+    f = os.path.join(pc, "servos", "essais", "e1.csv"); open(f, "w").write("t\n")
+    ok, txt = JR.envoyer([f], "Essai e1", racine=pc)
+    assert ok, txt
+    g(moi, "pull", "-q")
+    assert os.path.exists(os.path.join(moi, "servos", "essais", "e1.csv"))
+    assert not os.path.exists(os.path.join(moi, "local.json"))
+    assert open(os.path.join(pc, "code.py")).read() == "v2\n"         # le PC a récupéré le nouveau code au passage
 
 
 if __name__ == "__main__":

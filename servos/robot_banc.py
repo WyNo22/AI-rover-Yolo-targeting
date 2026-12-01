@@ -16,6 +16,13 @@ Adaptateur cavalier sur B, les deux jambes sur le bus (ID 1–4 et 5–8).
   python robot_banc.py marche                 quelques pas vers l'avant
   python robot_banc.py repos                  couple coupé sur les 8 servos (le robot s'effondre : tiens-le)
 
+Mesures (chaque essai est enregistré dans essais/ : CSV + graphique + résumé, puis poussé sur git) :
+  python robot_banc.py appui                  JALON : se tient sur le pied G (--cote D), l'autre pied levé de 2, 5, 10,
+                                              20 mm (--paliers), 5 s à chaque palier (--tenue) ; la centrale recale
+                                              lentement le bassin (--ki 1.0 --kp 0.5, --sans-recalage pour mesurer seul)
+  python robot_banc.py jeu                    debout sans correction : pousse-le dans les 4 directions (mesure du jeu)
+  python robot_banc.py envoyer                renvoie sur git les essais qui n'ont pas pu partir (--sans-envoi : jamais)
+
 Équilibre actif (centrale branchée sur le Pico, pico/imu_usb.py copié en main.py, Pico en USB sur le PC) :
   python robot_banc.py imu                    apprend l'orientation de la centrale (penche le robot à gauche, puis en avant)
   python robot_banc.py tenir                  debout avec l'équilibre actif : pousse-le doucement, il se redresse
@@ -39,6 +46,7 @@ import threading
 import time
 
 import jambe_banc as JB
+import journal as JR
 
 ECART = 45.0                    # hanche → plan médian (CAO : hanches à ±45 mm)
 FICHIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "robot.json")
@@ -259,11 +267,19 @@ class Equilibre:
 
 
 class Robot:
-    def __init__(self, bus, S, equilibre=None):
+    def __init__(self, bus, S, equilibre=None, centrale=None, journal=None, lectures=2, chute=25.0):
         self.bus, self.S = bus, S
         self.r = {c: JB.charger(c) for c in ("D", "G")}
         self.ids = {c: JB.IDS[c] for c in ("D", "G")}
         self.equilibre = equilibre
+        self.centrale = centrale              # pour enregistrer l'inclinaison (et détecter une chute) même sans correction
+        self.journal = journal
+        self.lectures = lectures              # servos relus par consigne (à tour de rôle) pour le journal
+        self.chute = chute
+        self.recalage = None                  # (latéral mm, avant mm) appliqué par « appui », pour le journal
+        self._tour = 0
+        self._mes = {}
+        self._t_prec = None
         self._aff = 0.0
 
     def tous(self):
@@ -282,12 +298,42 @@ class Robot:
                 self._aff = time.monotonic()
                 r, p_, w, dc = self.equilibre.dernier
                 print(f"  roulis {r:+5.1f}° tangage {p_:+5.1f}° → hanches {w:+4.1f}° chevilles {dc:+4.1f}°   ", end="\r")
+        imu = None
+        if self.centrale is not None:
+            imu = self.centrale.mesure()
+            if abs(imu[0]) > self.chute or abs(imu[1]) > self.chute:
+                if self.journal is not None:
+                    self._journaliser(q, imu)
+                raise Chute(f"chute détectée (roulis {imu[0]:+.0f}°, tangage {imu[1]:+.0f}°)")
         params = [self.S.CONSIGNE, 6]
         for c in ("D", "G"):
             for artic, sid in zip(JB.ARTIC, self.ids[c]):
                 p = JB.vers_pas(self.r[c], artic, q[c][artic])
                 params += [sid, p & 0xFF, p >> 8, 0, 0, 0, 0]
         self.bus.echange(self.S.DIFFUSION, 0x83, params)
+        if self.journal is not None:
+            self._journaliser(q, imu)
+
+    def _journaliser(self, q, imu):
+        """Relit `lectures` servos (à tour de rôle) et écrit une ligne du journal."""
+        maintenant = time.monotonic()
+        boucle = None if self._t_prec is None else (maintenant - self._t_prec) * 1000
+        self._t_prec = maintenant
+        tous = [(c, artic, sid) for c in ("D", "G") for artic, sid in zip(JB.ARTIC, self.ids[c])]
+        mes, charge = {"D": {}, "G": {}}, {"D": {}, "G": {}}
+        for _ in range(self.lectures):
+            c, artic, sid = tous[self._tour % len(tous)]
+            self._tour += 1
+            try:
+                b = self.bus.lire(sid, self.S.POSITION, 6)          # position, vitesse, charge
+            except self.S.ErreurBus:
+                continue
+            pos = b[0] | (b[1] << 8)
+            mes[c][artic] = JB.vers_deg(self.r[c], artic, pos)
+            charge[c][artic] = self.S.signe(b[4] | (b[5] << 8), 10) / 10
+        corr = self.equilibre.dernier[2:] if self.equilibre is not None else None
+        self.journal.ligne(imu=imu, corr=corr, recalage=self.recalage, cmd=q, mes=mes, charge=charge,
+                           retard_boucle=boucle)
 
     def jouer(self, pp_de_t, duree, hz=50):
         t0, n = time.monotonic(), 0
@@ -324,12 +370,144 @@ def cycle_marche(robot, a, pas):
     """Debout → départ → cycles → debout, toujours en douceur."""
     a.pas = pas
     depart = pieds(0.0, a)
+    j = getattr(robot, "journal", None)
+    noms = ("A pied D leve", "B bascule vers D", "C pied G leve", "D bascule vers G")
+
+    def etape(nom):
+        if j is not None:
+            j.etape_(nom)
+
+    def pose(t):
+        ph = t / a.periode
+        etape(f"c{int(ph) + 1} {noms[min(3, int((ph % 1.0) * 4))]}")
+        return pieds(ph, a)
+
     print(f"Départ : déport du bassin de {a.decalage:.0f} mm vers la gauche ({a.periode / 2:.1f} s)…")
+    etape("depart")
     robot.transition(debout(a.avant, a.ecart), depart, a.periode / 2)
     print(f"{a.cycles} cycles de {a.periode:.1f} s (un pas D + un pas G chacun)…")
-    robot.jouer(lambda t: pieds(t / a.periode, a), a.cycles * a.periode)
+    robot.jouer(pose, a.cycles * a.periode)
+    etape("retour")
     robot.transition(pieds(0.0, a), debout(a.avant, a.ecart), a.periode / 2)
     print("✓ Fini, robot debout (couple tenu). « repos » pour couper le couple.")
+
+
+class Recalage:
+    """Recalage LENT du bassin par la centrale (commande « appui ») : au lieu de tourner les hanches d'un coup,
+    on déplace doucement tout le bassin (par la cinématique des deux jambes) pour ramener le poids au-dessus du
+    pied d'appui. Penche vers SA gauche (roulis > 0) → bassin poussé vers la droite ; penche en avant → bassin reculé.
+    lat = −(ki·∫roulis·dt + kp·roulis), même chose en tangage ; limité à ±lim mm et à vmax mm/s."""
+
+    def __init__(self, centrale, ki=1.0, kp=0.5, lim=20.0, vmax=15.0):
+        self.c, self.ki, self.kp, self.lim, self.vmax = centrale, ki, kp, lim, vmax
+        self.i_lat = self.i_av = 0.0
+        self.lat = self.av = 0.0
+        self._t = None
+
+    def maj(self):
+        if self.c is None:
+            return 0.0, 0.0
+        r, p_, _, _ = self.c.mesure()
+        t = time.monotonic()
+        dt = 0.0 if self._t is None else min(0.1, t - self._t)
+        self._t = t
+        borne = lambda x: max(-self.lim, min(self.lim, x))
+        self.i_lat = borne(self.i_lat - self.ki * r * dt)
+        self.i_av = borne(self.i_av - self.ki * p_ * dt)
+        cible_lat = borne(self.i_lat - self.kp * r)
+        cible_av = borne(self.i_av - self.kp * p_)
+        pas_max = self.vmax * dt
+        self.lat += max(-pas_max, min(pas_max, cible_lat - self.lat))
+        self.av += max(-pas_max, min(pas_max, cible_av - self.av))
+        return self.lat, self.av
+
+
+def pose_appui(a, s, h_d, h_g, lat=0.0, av=0.0):
+    """Les deux pieds sous le bassin (x = 0), bassin déporté de s (+ = vers la gauche) + recalage, pieds levés de h."""
+    e = a.ecart - ECART
+    s = s + lat
+    x = -(a.avant + av)
+    H = JB.H_DEBOUT
+    return {"D": (x, H - h_d, e + s), "G": (x, H - h_g, e - s)}
+
+
+def cmd_appui(robot, a, journal=None):
+    """Jalon « tenir sur un pied » : déport au-dessus du pied d'appui, puis l'autre pied levé par paliers,
+    tenue de a.tenue secondes à chaque palier, en mesurant tout. Renvoie [(palier mm, tenu ?)]."""
+    cote = a.cote                                             # pied d'appui
+    sg = 1.0 if cote == "G" else -1.0                         # bassin vers la gauche pour s'appuyer sur G
+    leve = "D" if cote == "G" else "G"
+    paliers = [float(v) for v in str(a.paliers).split(",") if v.strip()]
+    rec = Recalage(robot.centrale if not a.sans_recalage else None, a.ki, a.kp)
+    etat = {"s": 0.0, "h": 0.0, "k": 1.0}                    # k : part du recalage appliquée (ramenée à 0 au retour)
+
+    def pose():
+        lat, av = rec.maj()
+        lat, av = lat * etat["k"], av * etat["k"]
+        robot.recalage = (lat, av) if robot.centrale is not None and not a.sans_recalage else None
+        h = etat["h"]
+        return pose_appui(a, etat["s"], h if leve == "D" else 0.0, h if leve == "G" else 0.0, lat, av)
+
+    def rampe(cle, cible, duree, nom, autres=None):
+        if journal:
+            journal.etape_(nom)
+        cibles = {cle: cible, **(autres or {})}
+        v0 = {k: etat[k] for k in cibles}
+        t0 = time.monotonic()
+        while True:
+            u = (time.monotonic() - t0) / duree
+            for k, c_ in cibles.items():
+                etat[k] = v0[k] + (c_ - v0[k]) * lisse(u)
+            robot.envoyer(pose())
+            if u >= 1:
+                break
+            time.sleep(0.02)
+
+    def tenir(duree, nom):
+        if journal:
+            journal.etape_(nom)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < duree:
+            robot.envoyer(pose())
+            time.sleep(0.02)
+
+    print(f"Appui sur le pied {cote} : déport du bassin de {a.decalage:.0f} mm, puis pied {leve} levé de "
+          f"{', '.join(f'{p:g}' for p in paliers)} mm, {a.tenue:g} s à chaque palier."
+          + ("" if robot.centrale is None or a.sans_recalage else f" Recalage lent par la centrale (ki {a.ki}, kp {a.kp})."))
+    resultats = []
+    rampe("s", sg * a.decalage, 3.0, f"deport {cote}")
+    tenir(1.0, f"deport {cote} stable")
+    for h in paliers:
+        t_l = max(1.0, abs(h - etat["h"]) / 10)              # ~10 mm/s
+        # le compense est ajouté pendant la première levée
+        if etat["h"] == 0.0 and a.compense:
+            rampe("s", sg * (a.decalage + a.compense), 1.0, f"compense {cote}")
+        rampe("h", h, t_l, f"levee {h:g} mm")
+        print(f"  pied {leve} levé de {h:g} mm : tenue {a.tenue:g} s…", end="", flush=True)
+        tenir(a.tenue, f"tenue {h:g} mm")
+        print(" ✓ tenu")
+        resultats.append((h, True))
+    rampe("h", 0.0, max(1.0, etat["h"] / 10), "pose")
+    rampe("s", 0.0, 3.0, "retour", {"k": 0.0})              # bassin recentré, recalage annulé en douceur
+    robot.recalage = None
+    return resultats
+
+
+def cmd_jeu(robot, a, journal=None):
+    """Mesure du jeu et de la souplesse : robot debout, aucune correction, on le pousse à la main dans les
+    4 directions pendant que tout est enregistré (centrale + servos relus plus souvent)."""
+    pp = debout(a.avant, a.ecart)
+    consignes = [("repos", "ne touche pas"), ("pousse_gauche", "pousse le bassin vers SA GAUCHE, fermement mais doucement"),
+                 ("lache_1", "lâche"), ("pousse_droite", "pousse vers SA DROITE"), ("lache_2", "lâche"),
+                 ("pousse_avant", "pousse vers l'AVANT"), ("lache_3", "lâche"),
+                 ("pousse_arriere", "pousse vers l'ARRIÈRE"), ("lache_4", "lâche")]
+    print("Mesure du jeu : suis les consignes (4 s chacune). Pousse au niveau du bassin, sans le faire tomber.")
+    for nom, texte in consignes:
+        print(f"  → {texte}")
+        if journal:
+            journal.etape_(nom)
+        robot.jouer(lambda t: pp, getattr(a, "pousse", 4.0))
+    print("✓ Fini.")
 
 
 def cmd_equilibre(robot, a, saisie=None):
@@ -423,12 +601,25 @@ def main():
     ap.add_argument("--zone", type=float, default=1.0, help="zone morte de l'équilibre (°) : rien sous cette penche")
     ap.add_argument("--lissage", type=float, default=0.1, help="lissage des corrections (s) ; 0 = aucun")
     ap.add_argument("--duree", type=float, default=20.0, help="durée de « tenir » (s)")
-    ap.add_argument("cmd", choices=["debout", "equilibre", "imu", "tenir", "bascule", "pas", "marche", "repos"])
+    ap.add_argument("--cote", choices=["D", "G"], default="G", help="appui : pied sur lequel il se tient")
+    ap.add_argument("--paliers", default="2,5,10,20", help="appui : hauteurs de levée successives (mm)")
+    ap.add_argument("--tenue", type=float, default=5.0, help="appui : durée de tenue à chaque palier (s)")
+    ap.add_argument("--ki", type=float, default=1.0, help="appui : recalage lent du bassin (mm par °·s de penche)")
+    ap.add_argument("--kp", type=float, default=0.5, help="appui : recalage immédiat du bassin (mm par ° de penche)")
+    ap.add_argument("--sans-recalage", action="store_true", help="appui : la centrale mesure mais ne corrige pas")
+    ap.add_argument("--lectures", type=int, default=2, help="servos relus par consigne pour le journal (0 = aucun)")
+    ap.add_argument("--pousse", type=float, default=4.0, help="jeu : durée de chaque consigne (s)")
+    ap.add_argument("--sans-envoi", action="store_true", help="ne pas pousser l'essai sur git à la fin")
+    ap.add_argument("cmd", choices=["debout", "equilibre", "imu", "tenir", "bascule", "pas", "marche", "appui", "jeu",
+                                    "envoyer", "repos"])
     a = ap.parse_args()
     reg = charger_reglages()
     if a.avant is None:
         a.avant = reg["avant"]
 
+    if a.cmd == "envoyer":
+        ok, txt = JR.envoyer_tout()
+        sys.exit("✓ Essais envoyés." if ok else f"✗ envoi impossible : {txt}")
     if a.cmd == "imu":
         try:
             c = Centrale(a.imu)
@@ -442,19 +633,27 @@ def main():
             c.fermer()
         return
     centrale = None
-    if a.actif or a.cmd == "tenir":
-        if "imu" not in reg:
-            sys.exit("✗ orientation de la centrale inconnue : lance d'abord « python robot_banc.py imu ».")
+    obligatoire = a.actif or a.cmd == "tenir"
+    if obligatoire and "imu" not in reg:
+        sys.exit("✗ orientation de la centrale inconnue : lance d'abord « python robot_banc.py imu ».")
+    if "imu" in reg and a.cmd not in ("repos", "debout"):
         try:
-            centrale = Centrale(a.imu, reg["imu"])
+            centrale = Centrale(a.imu, reg["imu"])          # même sans --actif : pour le journal et la détection de chute
             centrale.attendre()
-        except RuntimeError as e:
-            sys.exit(f"✗ {e}")
+        except Exception as e:
+            if centrale is not None:
+                centrale.fermer()
+            centrale = None
+            if obligatoire:
+                sys.exit(f"✗ {e}")
+            print(f"⚠ centrale absente ({e}) : essai sans inclinaison.")
 
     import sts_banc as S
     port = a.port or S.trouver_port()
     bus = S.Bus(port, a.baud)
-    robot = Robot(bus, S)
+    robot = Robot(bus, S, centrale=centrale, lectures=a.lectures)
+    journal = None
+    resultat, detail = "fini", ""
     try:
         manquants = [i for i in robot.tous() if not bus.ping(i)]
         if manquants:
@@ -478,9 +677,19 @@ def main():
                 print(f"  gyro biais {c[0]:+.2f} {c[1]:+.2f} {c[2]:+.2f} °/s · gravité {c[3]:.2f} g"
                       + ("" if 0.9 < c[3] < 1.1 else "  ⚠ devrait être ~1,00 g"))
             centrale.zero()
-            robot.equilibre = Equilibre(centrale, a.kr, a.kdr, a.kt, a.kdt, zone=a.zone, lissage=a.lissage)
-            print(f"Équilibre actif : gains roulis {a.kr} / {a.kdr}, tangage {a.kt} / {a.kdt}, zone morte {a.zone}°, lissage {a.lissage} s.")
-        if a.cmd == "tenir":
+            if obligatoire and a.cmd not in ("appui", "jeu"):
+                robot.equilibre = Equilibre(centrale, a.kr, a.kdr, a.kt, a.kdt, zone=a.zone, lissage=a.lissage)
+                print(f"Équilibre actif : gains roulis {a.kr} / {a.kdr}, tangage {a.kt} / {a.kdt}, zone morte {a.zone}°, lissage {a.lissage} s.")
+        if a.cmd in ("tenir", "bascule", "pas", "marche", "appui", "jeu"):
+            journal = JR.Journal(a.cmd, {k: v for k, v in vars(a).items()}, reg,
+                                 {c: robot.r[c] for c in ("D", "G")})
+            robot.journal = journal
+        if a.cmd == "appui":
+            cmd_appui(robot, a, journal)
+            print("✓ Fini, robot debout (couple tenu).")
+        elif a.cmd == "jeu":
+            cmd_jeu(robot, a, journal)
+        elif a.cmd == "tenir":
             cmd_tenir(robot, a)
         elif a.cmd == "debout":
             print("✓ Debout, couple tenu.")
@@ -494,10 +703,13 @@ def main():
         elif a.cmd == "marche":
             cycle_marche(robot, a, a.pas)
     except S.ErreurBus as e:
-        sys.exit(f"✗ {e}")
+        resultat, detail = "erreur_bus", str(e)
+        print(f"✗ {e}")
     except (KeyboardInterrupt, Chute) as e:
+        resultat, detail = ("chute", str(e)) if isinstance(e, Chute) else ("arret", "Ctrl+C")
         print(f"\n{e if isinstance(e, Chute) else 'Arrêt'} : retour debout en douceur (couple tenu)…")
         robot.equilibre = None
+        robot.journal = None
         try:
             robot.aller_debout(a.avant, a.ecart, vitesse=200)
         except S.ErreurBus:
@@ -506,6 +718,23 @@ def main():
         bus.close()
         if centrale is not None:
             centrale.fermer()
+        if journal is not None:
+            fin_essai(journal, resultat, detail, envoi=not a.sans_envoi and reg.get("envoi", True))
+    if resultat == "erreur_bus":
+        sys.exit(1)
+
+
+def fin_essai(journal, resultat, detail, envoi=True):
+    """Écrit les fichiers de l'essai et, si possible, les pousse sur git."""
+    if resultat != "fini":
+        detail = f"{detail} (étape : {journal.etape})".strip()
+    fichiers = journal.fermer(resultat, detail)
+    print(f"Essai enregistré : essais/{journal.nom}.csv ({len(journal.lignes)} lignes)"
+          + (" + graphique .png" if any(f.endswith(".png") for f in fichiers) else ""))
+    if envoi:
+        print("Envoi de l'essai sur git…", end=" ", flush=True)
+        ok, txt = JR.envoyer(fichiers, f"Essai {journal.nom} : {resultat}")
+        print("✓ envoyé" if ok else f"⚠ pas envoyé ({txt[:200]}) — « python robot_banc.py envoyer » pour réessayer")
 
 
 if __name__ == "__main__":
