@@ -149,6 +149,23 @@ def test():
             assert "chute détectée" in out, out
             der = open(os.path.join(dossier_essais, "journal.csv")).read().strip().splitlines()[-1]
             assert ",chute," in der and "deport" in der, der
+            # centre de masse : on fabrique les 4 angles d'un centre de masse connu (h 400, 5 mm à gauche, +20 mm)
+            import builtins, math as _m
+            h_, y_, x_ = 400.0, 5.0, 20.0
+            bl = 35.0 + 23.5
+            angs = [(_m.degrees(_m.atan((bl - y_) / h_)), 0), (-_m.degrees(_m.atan((bl + y_) / h_)), 0),
+                    (0, _m.degrees(_m.atan((60 - x_) / h_))), (0, -_m.degrees(_m.atan((x_ + 35) / h_)))]
+            suite = iter(angs)
+            def saisie_cdm(msg=""):
+                if "Penche" in msg:
+                    r_, p__ = next(suite); FausseCentrale.m = (r_, p__, 0.0, 0.0)
+                return ""
+            builtins.input = saisie_cdm
+            out = lancer(robot, "--ecart", "35", "cdm")
+            cdm = RB.charger_reglages()["cdm"]
+            assert abs(cdm["hauteur_mm"] - 400) < 1 and abs(cdm["lateral_mm"] - 5) < 0.5, (cdm, out)
+            assert abs(cdm["avant_cheville_mm"] - 20) < 1 and abs(cdm["hauteur_controle_mm"] - 400) < 1, cdm
+            assert "Centre de masse" in out and "Essai enregistré" in out, out
             FausseCentrale.m = (0.0, 0.0, 0.0, 0.0)
             out = lancer(robot, "--pousse", "0.05", "jeu")
             assert "Fini" in out and "Essai enregistré" in out, out

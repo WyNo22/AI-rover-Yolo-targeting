@@ -20,6 +20,8 @@ Mesures (chaque essai est enregistré dans essais/ : CSV + graphique + résumé,
   python robot_banc.py appui                  JALON : se tient sur le pied G (--cote D), l'autre pied levé de 2, 5, 10,
                                               20 mm (--paliers), 5 s à chaque palier (--tenue) ; la centrale recale
                                               lentement le bassin (--ki 1.0 --kp 0.5, --sans-recalage pour mesurer seul)
+  python robot_banc.py cdm                    centre de masse : penche-le à la main sur chaque bord des pieds jusqu'au
+                                              point d'équilibre (--pied-avant 60 --pied-arriere 35 --pied-largeur 47)
   python robot_banc.py jeu                    debout sans correction : pousse-le dans les 4 directions (mesure du jeu)
   python robot_banc.py envoyer                renvoie sur git les essais qui n'ont pas pu partir (--sans-envoi : jamais)
 
@@ -543,6 +545,63 @@ def cmd_tenir(robot, a):
     print("\n✓ Fini.")
 
 
+def cmd_cdm(robot, centrale, a, journal=None, saisie=None):
+    """Centre de masse par basculement : robot debout (couple tenu), on le penche à la main sur un bord du pied
+    jusqu'au point d'équilibre (il ne pèse plus rien dans la main) ; à cet instant le centre de masse est juste
+    au-dessus du bord, et la centrale donne l'angle. 4 bords → hauteur, décalage latéral et avant / arrière."""
+    saisie = saisie or input
+    pp = debout(a.avant, a.ecart)
+    bord_lat = a.ecart + a.pied_largeur / 2                   # plan médian → bord extérieur d'un pied (mm)
+    gestes = [("G", "sur le bord EXTÉRIEUR du pied G (penche-le vers SA GAUCHE, le pied D décolle)", 0, 1),
+              ("D", "sur le bord EXTÉRIEUR du pied D (vers SA DROITE, le pied G décolle)", 0, -1),
+              ("avant", "sur la POINTE des pieds (penche-le en AVANT, les talons décollent)", 1, 1),
+              ("arriere", "sur les TALONS (penche-le en ARRIÈRE, les pointes décollent)", 1, -1)]
+    print("Centre de masse : pour chaque bord, penche le robot TRÈS doucement jusqu'au point où il tient tout seul en")
+    print("équilibre sur ce bord (ta main ne sent plus aucun poids, ni d'un côté ni de l'autre), puis Entrée en le")
+    print("gardant immobile 1 s. Garde l'autre main prête : au-delà, il tombe.")
+    angles_ = {}
+    for nom, texte, axe, sens in gestes:
+        saisie(f"→ Penche-le {texte}, trouve l'équilibre, puis Entrée…")
+        if journal:
+            journal.etape_(f"bord {nom}")
+        v, t0 = [], time.monotonic()
+        while time.monotonic() - t0 < 1.0:
+            robot.envoyer(pp)
+            v.append(centrale.mesure()[axe] * sens)
+            time.sleep(0.02)
+        angles_[nom] = sum(v) / len(v)
+        print(f"   {nom} : {angles_[nom]:.1f}° (étalement {max(v) - min(v):.1f}°)")
+        if journal:
+            journal.etape_("redresse")
+        saisie("   Redresse-le, puis Entrée…")
+    if min(angles_.values()) < 1.0:
+        print("✗ un des angles est presque nul ou dans le mauvais sens : recommence en penchant plus franchement.")
+        return None
+    tn = {k: math.tan(math.radians(v)) for k, v in angles_.items()}
+    h = 2 * bord_lat / (tn["G"] + tn["D"])                    # hauteur du centre de masse au-dessus du sol
+    y = h * (tn["D"] - tn["G"]) / 2                           # > 0 : décalé vers SA gauche
+    x_av = a.pied_avant - h * tn["avant"]                     # position avant / arrière par rapport à la cheville
+    x_ar = -a.pied_arriere + h * tn["arriere"]
+    x = (x_av + x_ar) / 2
+    h2 = (a.pied_avant + a.pied_arriere) / (tn["avant"] + tn["arriere"])
+    res = {"hauteur_mm": round(h, 1), "hauteur_controle_mm": round(h2, 1), "lateral_mm": round(y, 1),
+           "avant_cheville_mm": round(x, 1), "ecart_avant_arriere_mm": round(x_av - x_ar, 1),
+           "angles_deg": {k: round(v, 2) for k, v in angles_.items()}, "bassin_avant_mm": a.avant,
+           "ecart_mm": a.ecart, "pied": [a.pied_arriere, a.pied_avant, a.pied_largeur],
+           "date": time.strftime("%Y-%m-%d %H:%M")}
+    centre_pied = (a.pied_avant - a.pied_arriere) / 2
+    print(f"\n✓ Centre de masse (robot debout, bassin à {a.avant:+.0f} mm) :")
+    print(f"   hauteur au-dessus du sol : {h:.0f} mm (contrôle par les bords avant / arrière : {h2:.0f} mm)")
+    print(f"   latéral : {abs(y):.1f} mm vers sa {'gauche' if y > 0 else 'droite'}")
+    print(f"   avant / arrière : {x:+.0f} mm par rapport aux chevilles, {x - centre_pied:+.0f} mm par rapport au milieu du pied")
+    print(f"   temps de chute caractéristique : {1000 * math.sqrt(h / 9810):.0f} ms ; "
+          f"1° de jeu déplace le centre de masse de {h * math.pi / 180:.1f} mm (marge sur un pied : ±{a.pied_largeur / 2:.0f} mm)")
+    r = charger_reglages(); r["cdm"] = res; sauver_reglages(r)
+    if journal:
+        journal.meta["cdm"] = res
+    return res
+
+
 def cmd_imu(centrale, saisie=None):
     """Apprend l'orientation de la centrale sur le bassin : on penche le robot à gauche, puis en avant."""
     saisie = saisie or input
@@ -609,9 +668,12 @@ def main():
     ap.add_argument("--sans-recalage", action="store_true", help="appui : la centrale mesure mais ne corrige pas")
     ap.add_argument("--lectures", type=int, default=2, help="servos relus par consigne pour le journal (0 = aucun)")
     ap.add_argument("--pousse", type=float, default=4.0, help="jeu : durée de chaque consigne (s)")
+    ap.add_argument("--pied-avant", type=float, default=60.0, help="cdm : cheville → bout de la semelle (mm)")
+    ap.add_argument("--pied-arriere", type=float, default=35.0, help="cdm : cheville → talon (mm)")
+    ap.add_argument("--pied-largeur", type=float, default=47.0, help="cdm : largeur de la semelle (mm)")
     ap.add_argument("--sans-envoi", action="store_true", help="ne pas pousser l'essai sur git à la fin")
     ap.add_argument("cmd", choices=["debout", "equilibre", "imu", "tenir", "bascule", "pas", "marche", "appui", "jeu",
-                                    "envoyer", "repos"])
+                                    "cdm", "envoyer", "repos"])
     a = ap.parse_args()
     reg = charger_reglages()
     if a.avant is None:
@@ -633,7 +695,7 @@ def main():
             c.fermer()
         return
     centrale = None
-    obligatoire = a.actif or a.cmd == "tenir"
+    obligatoire = a.actif or a.cmd in ("tenir", "cdm")
     if obligatoire and "imu" not in reg:
         sys.exit("✗ orientation de la centrale inconnue : lance d'abord « python robot_banc.py imu ».")
     if "imu" in reg and a.cmd not in ("repos", "debout"):
@@ -677,14 +739,17 @@ def main():
                 print(f"  gyro biais {c[0]:+.2f} {c[1]:+.2f} {c[2]:+.2f} °/s · gravité {c[3]:.2f} g"
                       + ("" if 0.9 < c[3] < 1.1 else "  ⚠ devrait être ~1,00 g"))
             centrale.zero()
-            if obligatoire and a.cmd not in ("appui", "jeu"):
+            if obligatoire and a.cmd not in ("appui", "jeu", "cdm"):
                 robot.equilibre = Equilibre(centrale, a.kr, a.kdr, a.kt, a.kdt, zone=a.zone, lissage=a.lissage)
                 print(f"Équilibre actif : gains roulis {a.kr} / {a.kdr}, tangage {a.kt} / {a.kdt}, zone morte {a.zone}°, lissage {a.lissage} s.")
-        if a.cmd in ("tenir", "bascule", "pas", "marche", "appui", "jeu"):
+        if a.cmd in ("tenir", "bascule", "pas", "marche", "appui", "jeu", "cdm"):
             journal = JR.Journal(a.cmd, {k: v for k, v in vars(a).items()}, reg,
                                  {c: robot.r[c] for c in ("D", "G")})
             robot.journal = journal
-        if a.cmd == "appui":
+        if a.cmd == "cdm":
+            if cmd_cdm(robot, centrale, a, journal) is None:
+                resultat = "rate"
+        elif a.cmd == "appui":
             cmd_appui(robot, a, journal)
             print("✓ Fini, robot debout (couple tenu).")
         elif a.cmd == "jeu":
