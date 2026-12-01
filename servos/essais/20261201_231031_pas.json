@@ -1,0 +1,322 @@
+{
+ "commande": "pas",
+ "debut": "2026-12-01 23:10:31",
+ "options": {
+  "port": "COM10",
+  "baud": 1000000,
+  "periode": 2.0,
+  "decalage": 10.0,
+  "ecart": 35.0,
+  "compense": 0.0,
+  "attente": 0.1,
+  "levee": 10.0,
+  "pas": 30.0,
+  "cycles": 4,
+  "avant": 60.0,
+  "actif": false,
+  "imu": "COM11",
+  "kr": 0.4,
+  "kdr": 0.03,
+  "kt": 0.4,
+  "kdt": 0.03,
+  "zone": 1.0,
+  "lissage": 0.1,
+  "duree": 20.0,
+  "cote": "G",
+  "paliers": "2,5,10,20",
+  "tenue": 5.0,
+  "ki": 1.0,
+  "kp": 0.5,
+  "sans_recalage": false,
+  "lectures": 2,
+  "pousse": 4.0,
+  "pied_avant": 60.0,
+  "pied_arriere": 35.0,
+  "pied_largeur": 47.0,
+  "sans_envoi": false,
+  "cmd": "pas"
+ },
+ "robot_json": {
+  "avant": 60.0,
+  "imu": {
+   "roulis": [
+    "r",
+    -1
+   ],
+   "tangage": [
+    "p",
+    1
+   ]
+  },
+  "cdm": {
+   "hauteur_mm": 896.7,
+   "hauteur_controle_mm": 399.0,
+   "lateral_mm": -24.3,
+   "avant_cheville_mm": -18.7,
+   "ecart_avant_arriere_mm": -118.5,
+   "angles_deg": {
+    "G": 5.28,
+    "D": 2.18,
+    "avant": 8.75,
+    "arriere": 4.82
+   },
+   "bassin_avant_mm": 60.0,
+   "ecart_mm": 35.0,
+   "pied": [
+    35.0,
+    60.0,
+    47.0
+   ],
+   "date": "2026-12-01 22:55"
+  }
+ },
+ "jambes": {
+  "D": {
+   "butees": {
+    "roulis": [
+     -36.0,
+     88.6
+    ],
+    "hanche": [
+     -21.0,
+     103.8
+    ],
+    "genou": [
+     -6.4,
+     75.0
+    ],
+    "cheville": [
+     -53.5,
+     66.6
+    ]
+   },
+   "sens": {
+    "roulis": -1,
+    "hanche": -1,
+    "genou": 1,
+    "cheville": -1
+   },
+   "rapport": {
+    "roulis": 1.0,
+    "hanche": 1.0,
+    "genou": 1.0,
+    "cheville": 1.0
+   },
+   "butees_relevees": true,
+   "avance_ms_par_rythme": {
+    "moyen": {
+     "roulis": 80,
+     "hanche": 120,
+     "genou": 220,
+     "cheville": 110
+    },
+    "lent": {
+     "roulis": 80,
+     "hanche": 90,
+     "genou": 130,
+     "cheville": 90
+    },
+    "max": {
+     "roulis": 85,
+     "hanche": 180,
+     "genou": 270,
+     "cheville": 160
+    }
+   }
+  },
+  "G": {
+   "butees": {
+    "roulis": [
+     -33.8,
+     104.2
+    ],
+    "hanche": [
+     -25.4,
+     104.2
+    ],
+    "genou": [
+     -4.0,
+     86.6
+    ],
+    "cheville": [
+     -61.4,
+     62.9
+    ]
+   },
+   "sens": {
+    "roulis": 1,
+    "hanche": 1,
+    "genou": -1,
+    "cheville": 1
+   },
+   "rapport": {
+    "roulis": 1.0,
+    "hanche": 1.0,
+    "genou": 1.0,
+    "cheville": 1.0
+   },
+   "butees_relevees": true,
+   "avance_ms_par_rythme": {
+    "moyen": {
+     "roulis": 80,
+     "hanche": 125,
+     "genou": 215,
+     "cheville": 110
+    }
+   }
+  }
+ },
+ "resultat": "chute",
+ "detail": "chute détectée (roulis +10°, tangage +27°) (étape : c1 D bascule vers G)",
+ "duree_s": 2.8,
+ "etapes": [
+  {
+   "etape": "depart",
+   "t_debut": 0.0,
+   "duree": 1.0,
+   "roulis_max": -0.5,
+   "roulis_moyen": -0.2,
+   "tangage_max": 0.1,
+   "tangage_moyen": 0.0,
+   "ecart_suivi_max_deg": {
+    "D_roulis": 0.2,
+    "D_hanche": 0.1,
+    "D_genou": 0.6,
+    "D_cheville": 0.5,
+    "G_roulis": 0.4,
+    "G_hanche": 0.2,
+    "G_genou": 0.6,
+    "G_cheville": 0.4
+   },
+   "charge_max_pct": {
+    "D_roulis": 4,
+    "D_hanche": 0,
+    "D_genou": 6,
+    "D_cheville": -6,
+    "G_roulis": 7,
+    "G_hanche": 2,
+    "G_genou": -6,
+    "G_cheville": 5
+   },
+   "boucle_ms_max": 20.5
+  },
+  {
+   "etape": "c1 A pied D leve",
+   "t_debut": 1.009,
+   "duree": 0.48,
+   "roulis_max": -1.4,
+   "roulis_moyen": -0.1,
+   "tangage_max": 0.8,
+   "tangage_moyen": 0.2,
+   "ecart_suivi_max_deg": {
+    "D_roulis": 0.0,
+    "D_hanche": 2.4,
+    "D_genou": 5.0,
+    "D_cheville": 2.0,
+    "G_roulis": 0.2,
+    "G_hanche": 0.4,
+    "G_genou": 0.7,
+    "G_cheville": 0.4
+   },
+   "charge_max_pct": {
+    "D_roulis": 0,
+    "D_hanche": 16,
+    "D_genou": 26,
+    "D_cheville": 12,
+    "G_roulis": 4,
+    "G_hanche": 4,
+    "G_genou": -7,
+    "G_cheville": 5
+   },
+   "boucle_ms_max": 20.7
+  },
+  {
+   "etape": "c1 B bascule vers D",
+   "t_debut": 1.51,
+   "duree": 0.48,
+   "roulis_max": -14.1,
+   "roulis_moyen": -7.7,
+   "tangage_max": -6.3,
+   "tangage_moyen": -4.8,
+   "ecart_suivi_max_deg": {
+    "D_roulis": 0.3,
+    "D_hanche": 2.2,
+    "D_genou": 6.9,
+    "D_cheville": 2.5,
+    "G_roulis": 0.4,
+    "G_hanche": 0.1,
+    "G_genou": 0.7,
+    "G_cheville": 0.3
+   },
+   "charge_max_pct": {
+    "D_roulis": 5,
+    "D_hanche": -10,
+    "D_genou": 39,
+    "D_cheville": -16,
+    "G_roulis": -5,
+    "G_hanche": 0,
+    "G_genou": -7,
+    "G_cheville": 4
+   },
+   "boucle_ms_max": 20.5
+  },
+  {
+   "etape": "c1 C pied G leve",
+   "t_debut": 2.01,
+   "duree": 0.48,
+   "roulis_max": -21.0,
+   "roulis_moyen": -8.5,
+   "tangage_max": 21.7,
+   "tangage_moyen": 8.9,
+   "ecart_suivi_max_deg": {
+    "D_roulis": 0.2,
+    "D_hanche": 0.4,
+    "D_genou": 2.1,
+    "D_cheville": 1.1,
+    "G_roulis": 0.3,
+    "G_hanche": 2.8,
+    "G_genou": 5.1,
+    "G_cheville": 2.6
+   },
+   "charge_max_pct": {
+    "D_roulis": 4,
+    "D_hanche": -4,
+    "D_genou": 18,
+    "D_cheville": -11,
+    "G_roulis": -5,
+    "G_hanche": -19,
+    "G_genou": -26,
+    "G_cheville": 19
+   },
+   "boucle_ms_max": 20.6
+  },
+  {
+   "etape": "c1 D bascule vers G",
+   "t_debut": 2.509,
+   "duree": 0.04,
+   "roulis_max": 10.5,
+   "roulis_moyen": 9.8,
+   "tangage_max": 27.4,
+   "tangage_moyen": 23.6,
+   "ecart_suivi_max_deg": {
+    "D_roulis": 0.1,
+    "D_hanche": 0.2,
+    "G_roulis": 0.3,
+    "G_hanche": 2.0,
+    "G_genou": 6.6,
+    "G_cheville": 3.0
+   },
+   "charge_max_pct": {
+    "D_roulis": 3,
+    "D_hanche": 2,
+    "G_roulis": -5,
+    "G_hanche": 8,
+    "G_genou": -36,
+    "G_cheville": 22
+   },
+   "boucle_ms_max": 20.6
+  }
+ ],
+ "notes": [],
+ "lignes": 129
+}
