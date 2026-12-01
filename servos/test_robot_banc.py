@@ -191,7 +191,11 @@ def test():
                         assert r_ > -3, (l["t"], l["etape"], r_)
                     else:
                         assert r_ < 3, (l["t"], l["etape"], r_)
+            # robot qui ne penche pas du tout (pieds au sol) : les pas partent quand même, au rythme du déport
             FausseCentrale.m = (0.0, 0.0, 0.0, 0.0)
+            out = lancer(robot, "--duree", "3", "--levee", "8", "balancier")
+            jb = sorted(f for f in os.listdir(dossier_essais) if f.endswith("_balancier.json"))[-1]
+            assert json.load(open(os.path.join(dossier_essais, jb), encoding="utf-8"))["balancier"]["pas"] >= 2, out
             out = lancer(robot, "--pousse", "0.05", "jeu")
             assert "Fini" in out and "Essai enregistré" in out, out
             reponses[:] = ["o", "au 2e pas", "pied D accroché"]
