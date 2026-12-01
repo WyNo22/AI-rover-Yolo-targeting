@@ -38,6 +38,11 @@ def test():
     RB.question = lambda msg: reponses.pop(0) if reponses else ""
     JR.envoyer = lambda fichiers, message, racine=None: (envois.append((fichiers, message)), (True, ""))[1]
     class A: decalage, pas, levee, periode, avant, ecart, attente = 35.0, 30.0, 15.0, 4.0, 0.0, 45.0, 0.4
+    # biais : tout le cycle décalé de x mm vers la gauche
+    class Ab(A): biais = 5.0
+    for ph in (0.1, 0.4, 0.6, 0.9):
+        p0, p1 = RB.pieds(ph, A), RB.pieds(ph, Ab)
+        assert abs(p1["D"][2] - p0["D"][2] - 5) < 1e-9 and abs(p1["G"][2] - p0["G"][2] + 5) < 1e-9
     # continuité : pas de saut de position entre deux instants proches, sur tout le cycle
     prec = RB.pieds(0.0, A)
     for i in range(1, 4001):

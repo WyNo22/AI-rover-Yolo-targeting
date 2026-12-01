@@ -114,6 +114,7 @@ def pieds(phase, a):
     # bassin avancé de a.avant au-dessus des pieds : les pieds sont d'autant plus en arrière des hanches
     # pieds rapprochés sous le corps : à a.ecart du plan médian au lieu de ECART (sous les hanches)
     e = a.ecart - ECART
+    s += getattr(a, "biais", 0.0)
     return {"D": (xd - a.avant, zd, e + s), "G": (xg - a.avant, zg, e - s)}
 
 
@@ -532,15 +533,18 @@ def cmd_balancier(robot, a, journal=None):
         appui = "G" if sg > 0 else "D"
         dt = 0.02
         maintenant = time.monotonic()
+        # cible du déport : vers le pied d'appui, + biais (le robot penche plus d'un côté), + rappel si le robot reste
+        # penché du côté du pied qui va se lever (il est sur le bord de l'autre pied et ne revient pas tout seul)
+        cible = sg * (a.decalage + min(a.rappel_max, a.rappel * max(0.0, -penche))) + a.biais
         if etat == "bascule":
-            s += max(-v_s * dt, min(v_s * dt, sg * a.decalage - s))
+            s += max(-v_s * dt, min(v_s * dt, cible - s))
             # pieds au sol, déporter le bassin ne penche PAS le robot : on lève quand il penche déjà sur le pied
             # d'appui (balancement lancé), sinon à la fin du déport s'il ne penche pas du mauvais côté
             if penche >= a.seuil or (maintenant - t_etat >= a.t_bascule + a.attente_bal and penche > -a.seuil):
                 etat, t_etat = "levee", maintenant
                 debuts.append(maintenant - t0)
         elif etat == "levee":
-            s += max(-v_s * dt, min(v_s * dt, sg * a.decalage - s))
+            s += max(-v_s * dt, min(v_s * dt, sg * a.decalage + a.biais - s))
             h = min(a.levee, h + v_h * dt)
             x[leve] += max(-v_x * dt, min(v_x * dt, L / 2 - x[leve]))
             x[appui] += max(-v_x * dt, min(v_x * dt, -L / 2 - x[appui]))
@@ -759,6 +763,11 @@ def main():
     ap.add_argument("--v-retour", type=float, default=5.0, help="balancier : repose dès que le robot revient à plus de x °/s")
     ap.add_argument("--rattrape", type=float, default=3.0, help="balancier : repose le pied si le robot penche de x° vers lui")
     ap.add_argument("--attente-bal", type=float, default=0.2, help="balancier : attente après le déport avant de lever (s)")
+    ap.add_argument("--biais", type=float, default=0.0,
+                    help="balancier / pas / marche : bassin décalé en permanence de x mm vers SA gauche (− : droite)")
+    ap.add_argument("--rappel", type=float, default=2.0,
+                    help="balancier : déport en plus (mm par °) si le robot reste penché du mauvais côté")
+    ap.add_argument("--rappel-max", type=float, default=12.0, help="balancier : déport en plus au maximum (mm)")
     ap.add_argument("--vol-max", type=float, default=0.6, help="balancier : durée max d'un pied en l'air (s)")
     ap.add_argument("--t-bascule", type=float, default=0.35, help="balancier : durée du déport du bassin (s)")
     ap.add_argument("--avance", type=float, default=0.0, help="balancier : longueur de pas (mm), 0 = sur place")
