@@ -118,7 +118,21 @@ def test():
             assert "orientation de la centrale inconnue" in out, out
             RB.sauver_reglages({"avant": 20.0, "imu": {"roulis": ["r", 1], "tangage": ["p", 1]}})
             out = lancer(robot, "--duree", "0.3", "tenir")
-            assert "Équilibre actif pendant" in out and "✓ Fini." in out, out
+            assert "Équilibre actif pendant" in out and "✓ Fini, robot debout" in out, out
+            # --duree 0 : jusqu'à Ctrl+C, qui finit proprement (essai « fini », robot debout)
+            class CtrlC(FausseCentrale):
+                n = 0
+                def mesure(self):
+                    CtrlC.n += 1
+                    if CtrlC.n > 40:
+                        raise KeyboardInterrupt
+                    return (0.0, 0.0, 0.0, 0.0)
+            RB.Centrale = CtrlC
+            out = lancer(robot, "--duree", "0", "tenir")
+            RB.Centrale = FausseCentrale
+            assert "jusqu'à Ctrl+C" in out and "✓ Fini, robot debout" in out and "Arrêt" not in out, out
+            der = open(os.path.join(dossier_essais, "journal.csv")).read().strip().splitlines()[-1]
+            assert ",tenir,fini," in der, der
             out = lancer(robot, "--actif", "--periode", "0.8", "--cycles", "1", "pas")
             assert "Équilibre actif : gains" in out and "Fini, robot debout" in out, out
             # journal : un essai = CSV + JSON (+ PNG) + une ligne de journal.csv, puis envoyé

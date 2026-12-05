@@ -625,10 +625,15 @@ def cmd_equilibre(robot, a, saisie=None):
 
 def cmd_tenir(robot, a):
     """Debout avec l'équilibre actif pendant a.duree secondes : pousse-le doucement, il doit se redresser."""
-    print(f"Équilibre actif pendant {a.duree:.0f} s : pousse doucement le bassin sur le côté ou en avant / arrière.")
+    duree = a.duree if a.duree > 0 else 1e9
+    print(("Équilibre actif jusqu'à Ctrl+C" if a.duree <= 0 else f"Équilibre actif pendant {a.duree:.0f} s")
+          + " : pousse doucement le bassin sur le côté ou en avant / arrière.")
     pp = debout(a.avant, a.ecart)
-    robot.jouer(lambda t: pp, a.duree)
-    print("\n✓ Fini.")
+    try:
+        robot.jouer(lambda t: pp, duree)
+    except KeyboardInterrupt:                       # Ctrl+C : fin normale, il reste debout avec le couple
+        pass
+    print("\n✓ Fini, robot debout (couple tenu).")
 
 
 def cmd_cdm(robot, centrale, a, journal=None, saisie=None):
@@ -739,13 +744,13 @@ def main():
     ap.add_argument("--avant", type=float, help="bassin en avant des pieds (mm) ; par défaut celui trouvé avec « equilibre »")
     ap.add_argument("--actif", action="store_true", help="équilibre actif avec la centrale du Pico")
     ap.add_argument("--imu", help="port série du Pico (sinon trouvé tout seul)")
-    ap.add_argument("--kr", type=float, default=0.4, help="gain roulis (° de hanche par ° de penche)")
-    ap.add_argument("--kdr", type=float, default=0.03, help="gain vitesse de roulis (° par °/s)")
-    ap.add_argument("--kt", type=float, default=0.4, help="gain tangage (° de cheville par ° de penche)")
-    ap.add_argument("--kdt", type=float, default=0.03, help="gain vitesse de tangage")
+    ap.add_argument("--kr", type=float, default=0.25, help="gain roulis (° de hanche par ° de penche)")
+    ap.add_argument("--kdr", type=float, default=0.02, help="gain vitesse de roulis (° par °/s)")
+    ap.add_argument("--kt", type=float, default=0.25, help="gain tangage (° de cheville par ° de penche)")
+    ap.add_argument("--kdt", type=float, default=0.02, help="gain vitesse de tangage")
     ap.add_argument("--zone", type=float, default=1.0, help="zone morte de l'équilibre (°) : rien sous cette penche")
     ap.add_argument("--lissage", type=float, default=0.1, help="lissage des corrections (s) ; 0 = aucun")
-    ap.add_argument("--duree", type=float, default=20.0, help="durée de « tenir » (s)")
+    ap.add_argument("--duree", type=float, default=20.0, help="durée de « tenir » (s) ; 0 = jusqu'à Ctrl+C")
     ap.add_argument("--cote", choices=["D", "G"], default="G", help="appui : pied sur lequel il se tient")
     ap.add_argument("--paliers", default="2,5,10,20", help="appui : hauteurs de levée successives (mm)")
     ap.add_argument("--tenue", type=float, default=5.0, help="appui : durée de tenue à chaque palier (s)")

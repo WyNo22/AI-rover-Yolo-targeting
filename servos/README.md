@@ -157,7 +157,8 @@ tangage → les chevilles appuient sur la pointe ou le talon. Au-delà de 25° d
 | 2 | `python robot_banc.py tenir` | debout 20 s, pousse-le doucement : il doit se redresser au lieu de tomber |
 | 3 | `python robot_banc.py --actif bascule` puis `--actif pas` puis `--actif marche` | mêmes réglages qu'avant, avec la correction |
 
-Gains par défaut : `--kr 0.4 --kdr 0.03` (roulis), `--kt 0.4 --kdt 0.03` (tangage), `--zone 1` (° sans correction),
+Rester debout avec l'équilibre actif, sans limite de temps : `python robot_banc.py --duree 0 tenir` (Ctrl+C pour finir).
+Gains par défaut : `--kr 0.25 --kdr 0.02` (roulis), `--kt 0.25 --kdt 0.02` (tangage), `--zone 1` (° sans correction),
 `--lissage 0.1` (s). Réglage qui a marché (déc. 2026) : `--kr 0.35 --kt 0.25 --kdr 0.02 --kdt 0.02 --decalage 14
 --compense 12 --levee 5 --pas 10 --periode 10`. Il oscille : baisse les gains ; trop mou : monte-les par 0,05.
 
